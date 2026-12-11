@@ -1144,3 +1144,11 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: var(--radius-pill); }
 ::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
+
+/* ── Data blog posts ───────────────────────────────────────── */
+.post-body .table-wrap { overflow-x: auto; margin: 0.5rem 0 1.5rem; }
+.post-body table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.post-body th, .post-body td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); }
+.post-body th { color: var(--ink); font-weight: 600; }
+.post-body td { color: var(--ink-2); }
+.pagination { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: 2.5rem; color: var(--ink-3); font-size: var(--text-sm); }

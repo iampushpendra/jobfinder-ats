@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.pushpendra.jobfinder-blog</string>
+
+    <!-- caffeinate -i: this Mac idle-sleeps after a minute, which would freeze the run mid-way. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-i</string>
+        <string>/bin/zsh</string>
+        <string>/Users/pushpendrasingh/projects/jobfinder-ats/scripts/daily_blog.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/pushpendrasingh/projects/jobfinder-ats</string>
+
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>22</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/pushpendrasingh/projects/jobfinder-ats/logs/launchd-blog.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/pushpendrasingh/projects/jobfinder-ats/logs/launchd-blog.err.log</string>
+
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>

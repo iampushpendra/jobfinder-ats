@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}{{ post.title }}{% endblock %}
+{% block meta_description %}{{ post.description }}{% endblock %}
+{% block meta_keywords %}{{ post.tags | join(", ") }}{% endblock %}
+{% block og_title %}{{ post.title }}{% endblock %}
+{% block og_description %}{{ post.description }}{% endblock %}
+{% block canonical %}{{ site_url }}/blog/{{ post.slug }}{% endblock %}
+
+{% block content %}
+<article class="content-page blog-post">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="/">Home</a>
+        <span aria-hidden="true">/</span>
+        <a href="/blog">Blog</a>
+        <span aria-hidden="true">/</span>
+        <span>{{ post.category }}</span>
+    </nav>
+
+    <header class="post-header">
+        <span class="blog-category">{{ post.category }}</span>
+        <h1>{{ post.title }}</h1>
+        <time datetime="{{ post.date }}">Data as of {{ post.date }}</time>
+    </header>
+
+    <section class="post-body content-section">
+        {{ body_html | safe }}
+    </section>
+
+    {% if related %}
+    <aside class="related-links">
+        <h2>Related posts</h2>
+        <ul>
+            {% for r in related %}
+            <li><a href="/blog/{{ r.slug }}">{{ r.title }}</a></li>
+            {% endfor %}
+        </ul>
+    </aside>
+    {% endif %}
+</article>
+{% endblock %}

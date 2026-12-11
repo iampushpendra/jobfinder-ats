@@ -1,0 +1,594 @@
+#!/usr/bin/env python3
+"""Write today's data-driven blog posts from the job store, optionally publish them.
+
+Every post is built from the jobs we hold right now (a fresh sync of the ATS boards
+plus data/jobfinder.json): real counts, who is hiring, seniority/team mix and a
+list of live openings. An LLM (OpenRouter, app/openrouter.py) only writes the short
+intro, and only from the computed numbers; without a key, or when its answer
+cites numbers we did not give it, a deterministic intro is used instead.
+
+Topic picking:
+  * candidate topics = PM jobs in India by city / level / specialty / company /
+    city x level / new this week, plus ATS roles by company / remote / city / team;
+  * skip a topic with fewer than --min-jobs distinct jobs;
+  * skip a topic published within --cooldown-days, or whose slug already exists;
+  * skip near-duplicates: job sets overlapping (Jaccard >= 0.5) with a post picked
+    today or a recent post (its topic is re-run on today's data);
+  * round-robin across topic families, biggest first, at most --target posts.
+
+    python3 scripts/daily_blog.py                # write today's posts into content/blog
+    python3 scripts/daily_blog.py --plan         # show what would be written
+    python3 scripts/daily_blog.py --publish      # write, then commit + push on master
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from app import blog, sourcer  # noqa: E402
+
+ATS = set(sourcer.ATS_SOURCES)
+COMPANY_KEYS = {cfg["name"].lower(): key for key, cfg in sourcer.COMPANIES.items()}
+LOCATION_PAGES = {"remote", "san-francisco", "new-york", "seattle", "austin", "london",
+                  "bengaluru", "dublin", "toronto"}
+JACCARD_LIMIT = 0.5
+LIST_LIMIT = 25
+
+INDIA_CITIES = [
+    ("Bengaluru", "bengaluru", r"bengaluru|bangalore"),
+    ("Mumbai", "mumbai", r"mumbai|thane"),
+    ("Delhi NCR", "delhi-ncr", r"delhi|gurugram|gurgaon|noida|ghaziabad|faridabad"),
+    ("Hyderabad", "hyderabad", r"hyderabad"),
+    ("Pune", "pune", r"\bpune\b"),
+    ("Chennai", "chennai", r"chennai"),
+]
+WORLD_CITIES = [
+    ("San Francisco Bay Area", "san-francisco",
+     r"san francisco|bay area|\bsf\b|palo alto|mountain view|menlo park|san jose|sunnyvale|oakland"),
+    ("New York", "new-york", r"new york|\bnyc\b"),
+    ("Seattle", "seattle", r"seattle|bellevue|kirkland"),
+    ("London", "london", r"london"),
+    ("Toronto", "toronto", r"toronto"),
+    ("Dublin", "dublin", r"dublin"),
+    ("Singapore", "singapore", r"singapore"),
+    ("Tokyo", "tokyo", r"tokyo"),
+    ("Bengaluru", "bengaluru", r"bengaluru|bangalore"),
+]
+LEVELS = [  # (label, slug, plural phrase, test) — first match wins
+    ("Director / Head", "director-head-of-product", "Director and Head of Product",
+     r"\b(director|head|vp|vice president|chief|cpo)\b"),
+    ("Lead / Principal / Group", "lead-principal-group-product-manager",
+     "Lead, Principal and Group Product Manager", r"\b(principal|group|lead|staff)\b"),
+    ("Senior", "senior-product-manager", "Senior Product Manager", r"\b(senior|sr)\b"),
+    ("Associate / Entry", "associate-product-manager", "Associate and Entry-Level Product Manager",
+     r"\b(associate|apm|junior|jr|intern|trainee|entry)\b"),
+    ("Mid-level", "mid-level-product-manager", "Mid-Level Product Manager", r""),
+]
+SPECIALTIES = [
+    ("AI Product Manager", "ai", r"\b(ai|genai|gen ai|ml|machine learning|llm|generative)\b"),
+    ("Technical Product Manager", "technical", r"\b(technical|tpm)\b"),
+    ("Platform Product Manager", "platform", r"\bplatform\b"),
+    ("Data and Analytics Product Manager", "data", r"\b(data|analytics)\b"),
+    ("Growth Product Manager", "growth", r"\bgrowth\b"),
+    ("Payments and Fintech Product Manager", "fintech",
+     r"payment|fintech|lending|\bloans?\b|credit|banking|\bcards?\b|wealth|insurance"),
+    ("B2B and SaaS Product Manager", "b2b-saas", r"\bb2b\b|saas|enterprise"),
+]
+TEAMS = [  # title -> team, first match wins
+    ("Sales & GTM", r"(sales|solutions|presales|customer) (engineer|architect)|account (executive|manager|director)"),
+    ("Design", r"designer|\bux\b|\bui\b|product design|design (lead|manager|director)"),
+    ("Product Management", r"product manag|product lead|head of product|\bpm\b"),
+    ("Research & ML", r"research|machine learning|\bml\b|scientist|\bai\b"),
+    ("Data & Analytics", r"\bdata (?!center)|analytics|analyst"),
+    ("Engineering", r"engineer|developer|\bsre\b|architect|devops"),
+    ("Marketing", r"marketing|brand|communications"),
+    ("Sales & GTM", r"sales|customer success|business development|partner|\bgtm\b|go to market|"
+                    r"deployment strateg|account"),
+    ("Operations, Finance & People", r"operations|finance|accounting|accountant|legal|counsel|recruit|"
+                                     r"people|talent|\bhr\b|tax|payroll|compliance|policy"),
+]
+TEAM_ROLE_PAGES = {"Engineering": "software-engineer", "Product Management": "product-manager",
+                   "Design": "product-designer", "Data & Analytics": "data-scientist",
+                   "Marketing": "marketing-manager", "Sales & GTM": "sales-representative"}
+
+
+# ── Job helpers ─────────────────────────────────────────────────────
+
+def has(pattern, text):
+    return bool(pattern) and re.search(pattern, (text or "").lower()) is not None
+
+
+def level(title):
+    return next(label for label, _, _, rx in LEVELS if not rx or has(rx, title))
+
+
+def team(title):
+    return next((name for name, rx in TEAMS if has(rx, title)), "Other")
+
+
+def is_india(job):
+    loc = job.get("location") or ""
+    return "india" in loc.lower() or any(has(rx, loc) for _, _, rx in INDIA_CITIES)
+
+
+def is_pm(job):
+    return job.get("function") == "Product Management" or has(r"product manag|\bapm\b", job["title"])
+
+
+def is_remote(job):
+    return "remote" in (job.get("location") or "").lower()
+
+
+def city_of(job, cities):
+    return next((name for name, _, rx in cities if has(rx, job.get("location"))), None)
+
+
+def posted(job):
+    try:
+        return datetime.fromisoformat((job.get("posted") or "").replace("Z", "+00:00")).date()
+    except ValueError:
+        return None
+
+
+def dedupe(jobs):
+    """One row per (company, title, location): the same role is often listed on several sites."""
+    seen, out = set(), []
+    for j in jobs:
+        k = (j["company"].strip().lower(), j["title"].strip().lower(), (j.get("location") or "").lower())
+        if k not in seen:
+            seen.add(k)
+            out.append(j)
+    return out
+
+
+def slugify(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+# ── Topics ──────────────────────────────────────────────────────────
+
+def topics(jobs, today):
+    """Every candidate topic for today's data. select() narrows the full job list."""
+    pm_india = lambda j: is_pm(j) and is_india(j)  # noqa: E731
+    ats = lambda j: j["source"] in ATS  # noqa: E731
+    out = []
+
+    def add(family, ident, phrase, select, tags, links, kind, single_city=False, company=None, slug=None,
+            about=None):
+        out.append({"key": f"{family}:{ident}", "family": family, "phrase": phrase, "select": select,
+                    "about": about or phrase.replace(" Jobs", " roles"),
+                    "tags": tags, "links": links, "kind": kind, "single_city": single_city,
+                    "company": company, "slug": slug or f"{slugify(phrase)}-{today:%B-%Y}".lower()})
+
+    pm_links = [("Live product manager roles", "/roles/product-manager")]
+    for name, slug, rx in INDIA_CITIES:
+        links = pm_links + ([(f"All jobs in {name}", f"/locations/{slug}")] if slug in LOCATION_PAGES else [])
+        add("pm-city", slug, f"Product Manager Jobs in {name}",
+            lambda j, rx=rx: pm_india(j) and has(rx, j["location"]),
+            ["product-manager", "india", slug], links, "pm", single_city=True)
+    for label, slug, plural, _ in LEVELS:
+        add("pm-level", slug, f"{plural} Jobs in India",
+            lambda j, label=label: pm_india(j) and level(j["title"]) == label,
+            ["product-manager", "india", slug], pm_links, "pm")
+    for phrase, slug, rx in SPECIALTIES:
+        add("pm-specialty", slug, f"{phrase} Jobs in India",
+            lambda j, rx=rx: pm_india(j) and has(rx, j["title"]),
+            ["product-manager", "india", slug], pm_links, "pm")
+    for company, n in Counter(j["company"] for j in dedupe(filter(pm_india, jobs))).items():
+        if n < 3 or company.lower() == "unknown":
+            continue
+        key = COMPANY_KEYS.get(company.lower())
+        links = pm_links + ([(f"All {company} jobs", f"/companies/{key}")] if key else [])
+        add("pm-company", slugify(company), f"{company} Product Manager Jobs in India",
+            lambda j, c=company: pm_india(j) and j["company"] == c,
+            ["product-manager", "india", slugify(company)], links, "pm", company=company)
+    week_start = today - timedelta(days=6)
+    add("pm-new-week", f"{today:%G-W%V}", "New Product Manager Jobs in India This Week",
+        lambda j: pm_india(j) and (posted(j) or date.min) >= week_start,
+        ["product-manager", "india", "new-this-week"], pm_links, "pm",
+        slug=f"new-product-manager-jobs-india-week-of-{week_start.isoformat()}",
+        about="Product Manager roles in India that are new this week")
+    for name, slug, rx in INDIA_CITIES[:3]:
+        for label, lslug, plural, _ in LEVELS[1:3]:
+            add("pm-city-level", f"{slug}:{lslug}", f"{plural} Jobs in {name}",
+                lambda j, rx=rx, label=label: pm_india(j) and has(rx, j["location"])
+                and level(j["title"]) == label,
+                ["product-manager", "india", slug, lslug], pm_links, "pm", single_city=True)
+
+    for key, cfg in sourcer.COMPANIES.items():
+        add("ats-company", key, f"{cfg['name']} Is Hiring: Open Roles by Team",
+            lambda j, c=cfg["name"]: ats(j) and j["company"] == c,
+            [key, "tech-companies"], [(f"All live {cfg['name']} roles", f"/companies/{key}")], "ats",
+            company=cfg["name"], slug=f"{key}-is-hiring-open-roles-by-team-{today:%B-%Y}".lower(),
+            about=f"roles at {cfg['name']}")
+    remote_links = [("All remote roles", "/locations/remote")]
+    add("ats-remote", "all", "Remote Jobs at Top Tech Companies", lambda j: ats(j) and is_remote(j),
+        ["remote", "tech-companies"], remote_links, "ats", about="remote roles at top tech companies",
+        single_city=True)
+    for team_name in ("Engineering", "Sales & GTM", "Product Management", "Research & ML"):
+        add("ats-remote", slugify(team_name), f"Remote {team_name} Jobs at Top Tech Companies",
+            lambda j, t=team_name: ats(j) and is_remote(j) and team(j["title"]) == t,
+            ["remote", "tech-companies", slugify(team_name)], remote_links, "ats",
+            about=f"remote {team_name} roles at top tech companies", single_city=True)
+    for name, slug, rx in WORLD_CITIES:
+        links = [(f"All jobs in {name}", f"/locations/{slug}")] if slug in LOCATION_PAGES else []
+        add("ats-city", slug, f"Tech Company Jobs in {name}",
+            lambda j, rx=rx: ats(j) and has(rx, j["location"]),
+            ["tech-companies", slug], links, "ats", single_city=True,
+            about=f"roles at top tech companies in {name}")
+    for team_name in dict(TEAMS):
+        page = TEAM_ROLE_PAGES.get(team_name)
+        add("ats-team", slugify(team_name), f"{team_name} Jobs at Top Tech Companies",
+            lambda j, t=team_name: ats(j) and team(j["title"]) == t,
+            ["tech-companies", slugify(team_name)],
+            [(f"Live {team_name} roles", f"/roles/{page}")] if page else [], "ats",
+            about=f"{team_name} roles at top tech companies")
+    return out
+
+
+def published(out_dir):
+    """Posts already on disk: [{topic, date, slug}]."""
+    return [{"topic": p.get("topic"), "date": p["date"], "slug": p["slug"]}
+            for p in blog.markdown_posts(str(out_dir))]
+
+
+def jaccard(a, b):
+    return len(a & b) / len(a | b) if a and b else 0.0
+
+
+def plan(jobs, today, done, target=10, min_jobs=5, cooldown_days=30, per_family=2):
+    """Pick today's topics. Returns (picked, skipped) where picked items carry their jobs."""
+    candidates = topics(jobs, today)
+    by_key = {t["key"]: t for t in candidates}
+    since = (today - timedelta(days=cooldown_days)).isoformat()
+    recent = {p["topic"] for p in done if p["topic"] and p["date"] >= since}
+    slugs = {p["slug"] for p in done}
+    ids = lambda t: {j["id"] for j in dedupe(filter(t["select"], jobs))}  # noqa: E731
+    recent_sets = [ids(by_key[k]) for k in recent if k in by_key]
+
+    skipped, families = [], {}
+    for t in candidates:
+        t["jobs"] = dedupe(filter(t["select"], jobs))
+        if t["key"] in recent or t["slug"] in slugs:
+            skipped.append((t["key"], "published recently"))
+        elif t["kind"] == "ats" and t["company"] and \
+                sum(map(t["select"], jobs)) >= sourcer.MAX_JOBS_PER_COMPANY:
+            skipped.append((t["key"], "board truncated at the per-company fetch cap"))
+        elif len(t["jobs"]) < min_jobs:
+            skipped.append((t["key"], f"thin data ({len(t['jobs'])} jobs)"))
+        else:
+            families.setdefault(t["family"], []).append(t)
+    for group in families.values():
+        group.sort(key=lambda t: len(t["jobs"]), reverse=True)
+
+    picked, taken = [], Counter()
+    queues = list(families.values())
+    while len(picked) < target and any(queues):
+        for q in queues:
+            while q and len(picked) < target:
+                t = q.pop(0)
+                if taken[t["family"]] >= per_family:
+                    q.clear()
+                    break
+                s = {j["id"] for j in t["jobs"]}
+                clash = next((r for r in recent_sets + [{j["id"] for j in p["jobs"]} for p in picked]
+                              if jaccard(s, r) >= JACCARD_LIMIT), None)
+                if clash is not None:
+                    skipped.append((t["key"], "near-duplicate of another post"))
+                    continue
+                picked.append(t)
+                taken[t["family"]] += 1
+                break
+    return picked, skipped
+
+
+# ── Facts and writing ───────────────────────────────────────────────
+
+def pct(n, total):
+    return round(100 * n / total) if total else 0
+
+
+def facts(topic, today):
+    jobs = topic["jobs"]
+    n = len(jobs)
+    week = today - timedelta(days=6)
+    companies = Counter(j["company"] for j in jobs)
+    mix = Counter(level(j["title"]) if topic["kind"] == "pm" else team(j["title"]) for j in jobs)
+    cities = INDIA_CITIES if topic["kind"] == "pm" else WORLD_CITIES
+    where = Counter(city_of(j, cities) or ("Remote" if is_remote(j) else "Other locations") for j in jobs)
+    # Greenhouse only exposes updated_at, which moves on every edit: not a posting date.
+    dated = [j for j in jobs if j["source"] != "greenhouse" and posted(j)]
+    themes = Counter()
+    for j in jobs:
+        for phrase, slug, rx in SPECIALTIES:
+            if has(rx, j["title"]):
+                themes[phrase.replace(" Product Manager", "")] += 1
+    return {
+        "topic": topic["phrase"], "as_of": today.isoformat(), "open_roles": n,
+        "companies": len(companies), "dated_listings": len(dated),
+        "new_last_7_days": sum(posted(j) >= week for j in dated),
+        "top_companies": companies.most_common(10),
+        "top5_share_pct": pct(sum(c for _, c in companies.most_common(5)), n),
+        "mix_label": "level" if topic["kind"] == "pm" else "team", "mix": mix.most_common(),
+        "locations": where.most_common(8), "remote": sum(map(is_remote, jobs)),
+        "title_themes": themes.most_common(4),
+        "senior_plus_pct": pct(sum(level(j["title"]) in ("Senior", "Lead / Principal / Group", "Director / Head")
+                                   for j in jobs), n),
+    }
+
+
+def long_date(d):
+    return f"{d.day} {d:%B %Y}"
+
+
+def template_intro(topic, f, today):
+    n, k = f["open_roles"], f["companies"]
+    top = f["top_companies"][:3]
+    source = f" from {k} companies" if k > 1 else ""
+    lines = [f"We count **{n}** open {topic['about']}{source} in our job store as of {long_date(today)}."]
+    if fresh(f):
+        lines.append(fresh(f)[0].upper() + fresh(f)[1:] + ".")
+    if k > 1:
+        names = ", ".join(f"{c} ({m})" for c, m in top)
+        share = f"; the top five hold {f['top5_share_pct']}% of all listings" if topic["kind"] == "pm" else ""
+        lines.append(f"The busiest employers are {names}{share}.")
+    if f["mix"]:
+        label, m = f["mix"][0]
+        lines.append(f"By {f['mix_label']}, {label} is the largest group with {m} roles ({pct(m, n)}%).")
+    return " ".join(lines)
+
+
+def fresh(f):
+    """Freshness sentence fragment, or None when no listing carries a real posting date."""
+    d, new = f["dated_listings"], f["new_last_7_days"]
+    if d < f["open_roles"] / 2 or new == f["open_roles"]:  # too few dates to say anything, or all new
+        return None
+    if d == f["open_roles"]:
+        return f"{new} of them ({pct(new, d)}%) were first posted in the last seven days"
+    return f"{new} of the {d} listings with a posting date ({pct(new, d)}%) went up in the last seven days"
+
+
+def observations(topic, f):
+    n, out = f["open_roles"], []
+    if f["companies"] > 5 and topic["kind"] == "pm":
+        out.append(f"Hiring is {'concentrated' if f['top5_share_pct'] >= 40 else 'spread out'}: the top five "
+                   f"companies post {f['top5_share_pct']}% of roles, the other {f['companies'] - 5} share the rest.")
+    if topic["kind"] == "pm":
+        out.append(f"{f['senior_plus_pct']}% of roles are Senior or above (Senior, Lead/Principal/Group, "
+                   f"Director/Head); titles without a seniority marker make up most of the rest.")
+    elif f["remote"] and "remote" not in topic["key"]:
+        out.append(f"{f['remote']} roles ({pct(f['remote'], n)}%) are listed as remote.")
+    for theme, m in f["title_themes"][:2]:
+        out.append(f"{theme} appears in {m} job titles ({pct(m, n)}%).")
+    if fresh(f):
+        out.append(f"Freshness: {fresh(f)}. Newer listings usually have fewer applicants, so they are worth "
+                   "checking first.")
+    return out
+
+
+def company_link(name):
+    key = COMPANY_KEYS.get(name.lower())
+    return f"[{name}](/companies/{key})" if key else name
+
+
+def cell(text):
+    return str(text).replace("|", "/")
+
+
+def write_body(topic, f, intro, today):
+    n = f["open_roles"]
+    md = [intro, "", "## At a glance", "",
+          f"- **{n}** open roles from **{f['companies']}** "
+          f"{'company' if f['companies'] == 1 else 'companies'}, as of {long_date(today)}."]
+    if fresh(f):
+        md.append(f"- **{f['new_last_7_days']}** first posted in the last 7 days"
+                  + ("." if f["dated_listings"] == n else f" (of {f['dated_listings']} with a posting date)."))
+    if f["companies"] > 1:
+        c, m = f["top_companies"][0]
+        md.append(f"- Top hirer: **{c}** with {m} roles.")
+    if f["mix"]:
+        label, m = f["mix"][0]
+        md.append(f"- Largest {f['mix_label']}: **{label}** ({pct(m, n)}%).")
+    if not topic["single_city"] and f["locations"]:
+        loc, m = f["locations"][0]
+        md.append(f"- Top location: **{loc}** ({m} roles).")
+
+    if f["companies"] > 1:
+        md += ["", "## Who is hiring", "", "| Company | Open roles | Share |", "|---|---|---|"]
+        md += [f"| {cell(company_link(c))} | {m} | {pct(m, n)}% |" for c, m in f["top_companies"]]
+    heading = "Seniority mix" if topic["kind"] == "pm" else "Roles by team"
+    md += ["", f"## {heading}", "", f"| {f['mix_label'].title()} | Open roles | Share |", "|---|---|---|"]
+    md += [f"| {cell(label)} | {m} | {pct(m, n)}% |" for label, m in f["mix"]]
+    if not topic["single_city"]:
+        md += ["", "## Where the roles are", "", "| Location | Open roles |", "|---|---|"]
+        md += [f"| {cell(loc)} | {m} |" for loc, m in f["locations"]]
+    md += ["", "## What stands out", ""] + [f"- {o}" for o in observations(topic, f)]
+
+    md += ["", "## Latest openings", ""]
+    for j in sorted(topic["jobs"], key=lambda j: j.get("posted") or "", reverse=True)[:LIST_LIMIT]:
+        when = posted(j) if j["source"] != "greenhouse" else None
+        md.append(f"- [{cell(j['title']).replace(']', ')').replace('[', '(')}]({j['url']}) at **{j['company']}**, "
+                  f"{j.get('location') or 'location not given'}" + (f" · {when.isoformat()}" if when else ""))
+    if n > LIST_LIMIT:
+        md += ["", f"Showing the {LIST_LIMIT} most recent of {n} roles."]
+
+    sources = ("LinkedIn, Naukri and job boards, collected daily by our tracker"
+               if topic["kind"] == "pm" else
+               "the companies' own Greenhouse, Lever and Ashby job boards (we read up to "
+               f"{sourcer.MAX_JOBS_PER_COMPANY} current listings per company, so counts for the largest "
+               "employers are lower bounds)")
+    md += ["", "## About this data", "",
+           f"These numbers come from the listings on this board on {long_date(today)}: {sources}. "
+           "The same role posted on several sites is counted once. "
+           + ("Dates are when our tracker first saw a listing. " if topic["kind"] == "pm" else
+              "Posting dates come from Lever and Ashby; Greenhouse boards do not publish one, so those "
+              "listings show no date. ")
+           + "Listings close often, so check the employer's page before applying."]
+    links = topic["links"] + [("All hiring data posts", "/blog")]
+    if topic["kind"] == "ats" and not topic["company"]:
+        links = [(f"{c} jobs", f"/companies/{COMPANY_KEYS[c.lower()]}")
+                 for c, _ in f["top_companies"][:3] if c.lower() in COMPANY_KEYS] + links
+    md += ["", "## Explore more", ""] + [f"- [{label}]({url})" for label, url in links]
+    return "\n".join(md) + "\n"
+
+
+def numbers_ok(text, f):
+    """True when every number in the LLM text is one we gave it (no invented stats)."""
+    allowed = set(re.findall(r"\d+", json.dumps(f))) | {"7", "seven"}
+    return all(num in allowed for num in re.findall(r"\d+", text.replace(",", "")))
+
+
+def llm_intro(topic, f):
+    """Two short paragraphs from OpenRouter, or (None, None) without a key / on any failure."""
+    if not os.environ.get("OPENROUTER_API_KEY"):
+        return None, None
+    from app import openrouter
+    prompt = (
+        "You write the opening of a job-market data post for a job board. Facts (JSON):\n"
+        f"{json.dumps(f, ensure_ascii=False)}\n\n"
+        f"Write 2 short paragraphs (90-150 words total) introducing '{topic['phrase']}' for job seekers: "
+        "what the numbers say about who is hiring, which levels or teams dominate, and one practical "
+        "takeaway. Rules: use only numbers that appear in the facts, write them as digits; do not invent "
+        "salaries, companies, trends or history; no headings, lists, markdown, links or emojis; plain, "
+        "specific sentences, no hype words like 'exciting' or 'dynamic'.")
+    models = list(dict.fromkeys([openrouter.DEFAULT_MODEL] + openrouter.DEFAULT_FREE_MODELS))
+    for model in models:
+        try:
+            text = openrouter._call([{"role": "user", "content": prompt}], model=model,
+                                    temperature=0.4, max_tokens=500).strip()
+        except Exception as e:  # rate limit, bad key, model gone
+            print(f"  llm {model}: {e}", file=sys.stderr)
+            continue
+        text = re.sub(r"[*#`<>\[\]]", "", text)
+        words = len(text.split())
+        if 50 <= words <= 220 and numbers_ok(text, f):
+            return "\n\n".join(p.strip() for p in text.split("\n") if p.strip()), model
+        print(f"  llm {model}: rejected ({words} words or unsupported numbers)", file=sys.stderr)
+    return None, None
+
+
+def build_post(topic, today, use_llm=True):
+    f = facts(topic, today)
+    intro, model = llm_intro(topic, f) if use_llm else (None, None)
+    intro = intro or template_intro(topic, f, today)
+    n = f["open_roles"]
+    if topic["family"] == "pm-new-week":
+        start = today - timedelta(days=6)
+        span = f"{start.day}" if start.month == today.month else long_date(start)
+        title = f"{n} New Product Manager Jobs in India This Week ({span} to {long_date(today)})"
+    elif topic["family"] == "ats-company":
+        title = f"{topic['company']} Is Hiring: {n} Open Roles by Team ({today:%B %Y})"
+    else:
+        title = f"{topic['phrase']}: {n} Openings ({today:%B %Y})"
+    mix = "seniority" if topic["kind"] == "pm" else "team"
+    source = f" from {f['companies']} companies" if f["companies"] > 1 else ""
+    desc = (f"{n} open {topic['about']}{source} as of {long_date(today)}: who is hiring, "
+            f"{mix} mix and direct links to apply.")
+    if len(desc) > 160:
+        desc = f"{n} open {topic['about']} as of {long_date(today)}, with direct links to apply."
+    meta = {"title": title, "description": desc[:160], "date": today.isoformat(),
+            "updated": today.isoformat(), "category": "Hiring Data", "tags": topic["tags"],
+            "topic": topic["key"], "jobs": n, "companies": f["companies"], "intro": model or "template"}
+    return meta, write_body(topic, f, intro, today)
+
+
+def write_posts(picked, today, out_dir, use_llm=True):
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for t in picked:
+        meta, body = build_post(t, today, use_llm)
+        path = out_dir / f"{today.isoformat()}-{t['slug']}.md"
+        path.write_text(blog.dump(meta, body), encoding="utf-8")
+        print(f"  wrote {path.name}  ({meta['jobs']} jobs, intro: {meta['intro']})")
+        paths.append(path)
+    return paths
+
+
+# ── Data + publishing ───────────────────────────────────────────────
+
+def load_jobs(sync=True):
+    """Fresh sync (ATS boards + data/jobfinder.json) into a throwaway DB, or read JOBS_DB as is."""
+    if not sync:
+        return sourcer.search_jobs()
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["JOBS_DB"] = os.path.join(tmp, "jobs.db")
+        sourcer.sync()
+        return sourcer.search_jobs()
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def publish(repo, out_dir, today, branch="master"):
+    """Commit content/blog and push, fast-forward only. Returns a process exit code."""
+    rel = os.path.relpath(out_dir, repo)
+    if not git(repo, "status", "--porcelain", "--", rel):
+        print("publish: no new posts, nothing pushed")
+        return 0
+    current = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    if current != branch:
+        print(f"publish: {repo} is on {current}, not {branch}; not pushing", file=sys.stderr)
+        return 1
+    git(repo, "fetch", "--quiet", "origin", branch)
+    if git(repo, "rev-list", "--count", f"HEAD..origin/{branch}") != "0":
+        print(f"publish: origin/{branch} has commits not in local; not pushing", file=sys.stderr)
+        return 1
+    if git(repo, "rev-list", "--count", f"origin/{branch}..HEAD") != "0":
+        print(f"publish: local {branch} has unpushed commits that are not ours; not pushing", file=sys.stderr)
+        return 1
+    git(repo, "add", "--", rel)
+    count = len(git(repo, "diff", "--cached", "--name-only", "--", rel).splitlines())
+    git(repo, "commit", "--quiet", "-m", f"blog: {count} hiring data posts for {today.isoformat()}", "--", rel)
+    before = git(repo, "rev-parse", "--short", f"origin/{branch}")
+    git(repo, "push", "--quiet", "origin", branch)
+    print(f"publish: {count} post files pushed ({before}..{git(repo, 'rev-parse', '--short', 'HEAD')})")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--target", type=int, default=int(os.environ.get("BLOG_DAILY_TARGET", 10)),
+                   help="most posts to write today (default 10, env BLOG_DAILY_TARGET)")
+    p.add_argument("--min-jobs", type=int, default=5, help="skip topics with fewer distinct jobs")
+    p.add_argument("--cooldown-days", type=int, default=30, help="don't repeat a topic within this many days")
+    p.add_argument("--date", type=date.fromisoformat, default=date.today())
+    p.add_argument("--out", default=blog.DEFAULT_DIR, help="posts directory (default content/blog)")
+    p.add_argument("--no-sync", action="store_true", help="use JOBS_DB as is instead of a fresh sync")
+    p.add_argument("--no-llm", action="store_true", help="deterministic intros only")
+    p.add_argument("--plan", action="store_true", help="print the plan, write nothing")
+    p.add_argument("--publish", action="store_true", help="commit + push the posts on master")
+    a = p.parse_args(argv)
+
+    jobs = load_jobs(sync=not a.no_sync)
+    print(f"{a.date}: {len(jobs)} jobs in store; LLM "
+          f"{'off' if a.no_llm else 'on' if os.environ.get('OPENROUTER_API_KEY') else 'unavailable (no key)'}")
+    picked, skipped = plan(jobs, a.date, published(a.out), a.target, a.min_jobs, a.cooldown_days)
+    thin = [key for key, why in skipped if why.startswith("thin")]
+    for key, why in skipped:
+        if not why.startswith("thin"):
+            print(f"  skip {key}: {why}")
+    print(f"  skip {len(thin)} topics with thin data (< {a.min_jobs} jobs)")
+    for t in picked:
+        print(f"  pick {t['key']}: {len(t['jobs'])} jobs -> {t['slug']}")
+    if a.plan:
+        return 0
+    write_posts(picked, a.date, a.out, use_llm=not a.no_llm)
+    if a.publish:
+        return publish(ROOT, a.out, a.date)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2,9 +2,12 @@
 import os
 from urllib.parse import quote, urlencode
 
-from flask import Flask, jsonify, render_template, request, session, Response
+from flask import Flask, abort, jsonify, render_template, request, session, Response
 
-from . import sourcer
+from . import blog, sourcer
+
+SITE_URL = os.environ.get("SITE_URL", "https://fortune-500-job-board.onrender.com").rstrip("/")
+POSTS_PER_PAGE = 20
 
 DEMO_JOBS = [
     {"id": "1", "title": "Senior Product Manager", "company": "Google",
@@ -145,6 +148,16 @@ def create_app(test_config=None):
     def stats():
         return sourcer.counts()
 
+    @app.context_processor
+    def seo_context():
+        return {"site_url": SITE_URL}
+
+    def all_posts():
+        """Hand-written template posts plus generated Markdown posts, newest first."""
+        posts = [dict(p, kind="template", updated=p["date"], tags=[]) for p in BLOG_POSTS]
+        posts += blog.markdown_posts()
+        return sorted(posts, key=lambda p: (p["date"], p["slug"]), reverse=True)
+
     def ensure_synced():
         if app.config["AUTO_SYNC"] and not stats()["total"]:
             sourcer.sync()
@@ -241,14 +254,27 @@ def create_app(test_config=None):
 
     @app.route("/blog")
     def blog_index():
-        return render_template("blog/index.html", posts=BLOG_POSTS, stats=stats())
+        posts = all_posts()
+        pages = max(1, -(-len(posts) // POSTS_PER_PAGE))
+        page = request.args.get("page", 1, type=int)
+        if page < 1 or page > pages:
+            abort(404)
+        start = (page - 1) * POSTS_PER_PAGE
+        return render_template("blog/index.html", posts=posts[start:start + POSTS_PER_PAGE],
+                               page=page, pages=pages, total=len(posts), stats=stats())
 
     @app.route("/blog/<slug>")
     def blog_post(slug):
-        post = next((p for p in BLOG_POSTS if p["slug"] == slug), None)
+        posts = all_posts()
+        post = next((p for p in posts if p["slug"] == slug), None)
         if not post:
             return render_template("pages/404.html", stats=stats()), 404
-        return render_template(f"blog/{slug}.html", post=post, posts=BLOG_POSTS, stats=stats())
+        related = blog.related(post, posts)
+        if post["kind"] == "markdown":
+            return render_template("blog/post.html", post=post, article=post, related=related,
+                                   body_html=blog.to_html(post["body"]), stats=stats())
+        return render_template(f"blog/{slug}.html", post=post, article=post, posts=BLOG_POSTS,
+                               related=related, stats=stats())
 
     # ── AI Content Generator (Admin) ──────────────────────────────────
 
@@ -329,27 +355,24 @@ def create_app(test_config=None):
     def robots():
         return Response("""User-agent: *
 Allow: /
-Sitemap: /sitemap.xml
-""", mimetype="text/plain")
+Sitemap: {SITE_URL}/sitemap.xml
+""".replace("{SITE_URL}", SITE_URL), mimetype="text/plain")
 
     @app.route("/sitemap.xml")
     def sitemap():
-        base = request.url_root.rstrip("/")
-        urls = [f"{base}/", f"{base}/about", f"{base}/blog"]
-
-        for key in sourcer.COMPANIES:
-            urls.append(f"{base}/companies/{key}")
-        for slug in ROLE_SLUGS:
-            urls.append(f"{base}/roles/{slug}")
-        for slug in LOCATION_SLUGS:
-            urls.append(f"{base}/locations/{slug}")
-        for post in BLOG_POSTS:
-            urls.append(f"{base}/blog/{post['slug']}")
+        base = SITE_URL
+        posts = all_posts()
+        urls = [(f"{base}/", None), (f"{base}/about", None),
+                (f"{base}/blog", posts[0]["updated"] if posts else None)]
+        urls += [(f"{base}/companies/{key}", None) for key in sourcer.COMPANIES]
+        urls += [(f"{base}/roles/{slug}", None) for slug in ROLE_SLUGS]
+        urls += [(f"{base}/locations/{slug}", None) for slug in LOCATION_SLUGS]
+        urls += [(f"{base}/blog/{p['slug']}", p["updated"]) for p in posts]
 
         xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
         xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-        for u in urls:
-            xml += f"  <url><loc>{u}</loc></url>\n"
+        for u, lastmod in urls:
+            xml += f"  <url><loc>{u}</loc>" + (f"<lastmod>{lastmod}</lastmod>" if lastmod else "") + "</url>\n"
         xml += "</urlset>\n"
         return Response(xml, mimetype="application/xml")
 

@@ -1,14 +1,19 @@
 {% extends "base.html" %}
 
-{% block title %}Blog — Job Search Tips, Company Guides & Career Advice{% endblock %}
-{% block meta_description %}Expert job search tips, company application guides, and career advice. Learn how to apply directly to top tech companies and avoid dead listings.{% endblock %}
+{% block title %}Blog{% if page > 1 %} (page {{ page }}){% endif %}: Hiring Data, Company Guides & Job Search Tips{% endblock %}
+{% block meta_description %}Hiring data from live job listings: who is hiring product managers and tech talent, by city, company and seniority, plus company guides and job search tips.{% endblock %}
 {% block og_title %}Fortune 500 Job Board Blog{% endblock %}
-{% block og_description %}Job search tips, company guides, and career advice for landing roles at top tech companies.{% endblock %}
+{% block og_description %}Hiring data from live job listings, company guides, and career advice for landing roles at top tech companies.{% endblock %}
+{% block canonical %}{{ site_url }}/blog{% if page > 1 %}?page={{ page }}{% endif %}{% endblock %}
+{% block extra_head %}
+    {% if page > 1 %}<link rel="prev" href="{{ site_url }}/blog{% if page > 2 %}?page={{ page - 1 }}{% endif %}">{% endif %}
+    {% if page < pages %}<link rel="next" href="{{ site_url }}/blog?page={{ page + 1 }}">{% endif %}
+{% endblock %}
 
 {% block content %}
 <article class="content-page blog-index">
     <h1>Blog</h1>
-    <p class="lede">Job search strategies, company application guides, and insider tips for landing roles at the best tech companies.</p>
+    <p class="lede">Hiring data pulled from the live listings on this board, company application guides, and job search tips.</p>
 
     <div class="blog-grid">
         {% for post in posts %}
@@ -25,5 +30,13 @@
         </article>
         {% endfor %}
     </div>
+
+    {% if pages > 1 %}
+    <nav class="pagination" aria-label="Blog pages">
+        {% if page > 1 %}<a class="btn btn-ghost btn-sm" rel="prev" href="/blog{% if page > 2 %}?page={{ page - 1 }}{% endif %}">← Newer</a>{% endif %}
+        <span>Page {{ page }} of {{ pages }}</span>
+        {% if page < pages %}<a class="btn btn-ghost btn-sm" rel="next" href="/blog?page={{ page + 1 }}">Older →</a>{% endif %}
+    </nav>
+    {% endif %}
 </article>
 {% endblock %}
