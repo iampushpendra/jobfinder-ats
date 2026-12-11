@@ -4,6 +4,7 @@ Run standalone to refresh the local job store:
 
     python3 -m app.sourcer
 """
+import json
 import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +13,11 @@ from datetime import datetime, timezone
 import requests
 
 MAX_JOBS_PER_COMPANY = 100
-DEFAULT_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "jobs.db")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_DB = os.path.join(ROOT, "jobs.db")
+# Daily export from the jobfinder project (LinkedIn, Naukri, job boards), committed here.
+EXTERNAL_JSON = os.path.join(ROOT, "data", "jobfinder.json")
+ATS_SOURCES = ("greenhouse", "lever", "ashby")
 
 # Boards verified to answer publicly. fortune500 is set only for companies on
 # Fortune's US 500 list that publish a public Greenhouse/Lever/Ashby board —
@@ -206,14 +211,35 @@ def sync(companies=None, path=None) -> dict:
         """, [dict(j, now=now) for j in jobs])
         # Postings gone from the board are no longer listed.
         marks = ",".join("?" * len(jobs))
-        conn.execute(f"DELETE FROM jobs WHERE company = ? AND id NOT IN ({marks})",
-                     (companies[key]["name"], *[j["id"] for j in jobs]))
+        conn.execute(f"DELETE FROM jobs WHERE company = ? AND source = ? AND id NOT IN ({marks})",
+                     (companies[key]["name"], companies[key]["ats"], *[j["id"] for j in jobs]))
+
+    load_external(conn, now)
 
     conn.execute("INSERT INTO meta (key, value) VALUES ('last_sync', ?) "
                  "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (now,))
     conn.commit()
     conn.close()
     return counts()
+
+
+def load_external(conn, now, path=None) -> int:
+    """Replace all non-ATS rows with the jobfinder export. Missing file: leave them alone."""
+    path = path or EXTERNAL_JSON
+    if not os.path.exists(path):
+        return 0
+    with open(path) as f:
+        jobs = [j for j in json.load(f).get("jobs", []) if j.get("title") and j.get("url")]
+    marks = ",".join("?" * len(ATS_SOURCES))
+    conn.execute(f"DELETE FROM jobs WHERE source NOT IN ({marks})", ATS_SOURCES)
+    conn.executemany("""
+        INSERT OR REPLACE INTO jobs (id, company, title, location, function, url, source, fortune500, posted, first_seen, last_seen)
+        VALUES (:id, :company, :title, :location, :function, :url, :source, 0, :posted, :posted, :now)
+    """, [{"id": j["id"], "company": j.get("company") or "Unknown", "title": j["title"],
+           "location": j.get("location") or "Location not specified",
+           "function": j.get("function") or "", "url": j["url"], "source": j.get("source") or "jobfinder",
+           "posted": j.get("posted") or now, "now": now} for j in jobs])
+    return len(jobs)
 
 
 def counts(path=None) -> dict:
