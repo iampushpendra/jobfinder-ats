@@ -66,6 +66,34 @@ LOCATION_SLUGS = {
     "toronto": "Toronto",
 }
 
+# Substrings a role page matches in job titles or functions ("product manag" also
+# catches the "Product Management" function jobfinder rows carry).
+ROLE_TERMS = {
+    "software-engineer": ["software engineer", "software development engineer", "software developer"],
+    "product-manager": ["product manag"],
+    "data-scientist": ["data scien"],
+    "product-designer": ["product design"],
+    "backend-engineer": ["backend", "back-end", "back end"],
+    "frontend-engineer": ["frontend", "front-end", "front end"],
+    "devops-engineer": ["devops", "site reliability"],
+    "program-manager": ["program manag"],
+    "marketing-manager": ["marketing manag"],
+    "sales-representative": ["sales rep", "account executive"],
+}
+
+# City-name substrings (plus aliases) a location page matches.
+LOCATION_TERMS = {
+    "remote": ["remote"],
+    "san-francisco": ["san francisco"],
+    "new-york": ["new york"],
+    "seattle": ["seattle"],
+    "austin": ["austin"],
+    "london": ["london"],
+    "bengaluru": ["bengaluru", "bangalore"],
+    "dublin": ["dublin"],
+    "toronto": ["toronto"],
+}
+
 BLOG_POSTS = [
     {
         "slug": "apply-direct-greenhouse-linkedin",
@@ -234,12 +262,13 @@ def create_app(test_config=None):
         role_title = ROLE_SLUGS.get(role_slug)
         if not role_title:
             return render_template("pages/404.html", stats=stats()), 404
-        jobs = sourcer.search_jobs(function=role_title, limit=PAGE_LIST_LIMIT)
+        terms = ROLE_TERMS.get(role_slug, [role_title])
+        jobs = sourcer.search_jobs(function=terms, limit=PAGE_LIST_LIMIT)
         return render_template("pages/role.html",
                                role=role_title,
                                role_slug=role_slug,
                                jobs=jobs,
-                               total=sourcer.count_jobs(function=role_title),
+                               total=sourcer.count_jobs(function=terms),
                                stats=stats())
 
     @app.route("/locations/<loc_slug>")
@@ -247,12 +276,13 @@ def create_app(test_config=None):
         location = LOCATION_SLUGS.get(loc_slug)
         if not location:
             return render_template("pages/404.html", stats=stats()), 404
-        jobs = sourcer.search_jobs(location=location, limit=PAGE_LIST_LIMIT)
+        terms = LOCATION_TERMS.get(loc_slug, [location])
+        jobs = sourcer.search_jobs(location=terms, limit=PAGE_LIST_LIMIT)
         return render_template("pages/location.html",
                                location=location,
                                loc_slug=loc_slug,
                                jobs=jobs,
-                               total=sourcer.count_jobs(location=location),
+                               total=sourcer.count_jobs(location=terms),
                                stats=stats())
 
     # ── Blog ─────────────────────────────────────────────────────────

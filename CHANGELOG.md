@@ -11,6 +11,9 @@
 - `/api/jobs` paginates (`limit`, default 50, max 200; `offset`; returns `total`, `has_more`); the home page
   loads more on demand. Function filter also matches job titles (Workday has no departments).
 - Company, role, location, weekly, sourcer and admin pages query SQLite with limits instead of loading every job.
+- Role pages match title/function substrings (`/roles/product-manager` also matches "Product Management");
+  location pages match the city name with aliases (`/locations/bengaluru` also matches Bangalore).
+- Microsoft is capped at its 100 newest US jobs (it throttles after ~10 pages).
 - Fixed `/sourcer` crashing when no configured board had rows (the state right after a deploy).
 
 ## 2.2.0 (2026-12-12)

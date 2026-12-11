@@ -756,14 +756,19 @@ def counts(path=None) -> dict:
 
 
 def _filters(function="", location="", ids=None, company="", posted_from="", posted_to=""):
+    """function / location take one substring or a list of alternatives (any may match)."""
     where, params = [], []
-    if function:
+    functions = [function] if isinstance(function, str) else list(function or [])
+    locations = [location] if isinstance(location, str) else list(location or [])
+    functions, locations = [f for f in functions if f], [x for x in locations if x]
+    if functions:
         # Workday and some careers sites have no department, so match titles too.
-        where.append("(LOWER(function) LIKE ? OR LOWER(title) LIKE ?)")
-        params += [f"%{function.lower()}%"] * 2
-    if location:
-        where.append("LOWER(location) LIKE ?")
-        params.append(f"%{location.lower()}%")
+        where.append("(" + " OR ".join(["LOWER(function) LIKE ? OR LOWER(title) LIKE ?"] * len(functions)) + ")")
+        for f in functions:
+            params += [f"%{f.lower()}%"] * 2
+    if locations:
+        where.append("(" + " OR ".join(["LOWER(location) LIKE ?"] * len(locations)) + ")")
+        params += [f"%{x.lower()}%" for x in locations]
     if company:
         where.append("company = ? COLLATE NOCASE")
         params.append(company)

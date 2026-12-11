@@ -265,6 +265,22 @@ class AppTest(unittest.TestCase):
         self.assertEqual((clamped["limit"], clamped["offset"]), (200, 0))
         self.assertEqual(self.client.get("/api/jobs?limit=abc").get_json()["limit"], 50)
 
+    def test_role_and_location_pages_match_aliases(self):
+        other = os.path.join(TMP, "aliases.db")
+        rows = lambda cfg: [
+            dict(fake_posts(cfg)[0], id="201", title="Senior PM", function="Product Management", location="Bangalore, KA"),
+            dict(fake_posts(cfg)[0], id="202", title="Group Product Manager", function="", location="Bengaluru, Karnataka, India"),
+            dict(fake_posts(cfg)[0], id="203", title="Staff Engineer", function="Engineering", location="Pune"),
+        ]
+        with mock.patch.dict(sourcer.FETCHERS, {"fake": rows}):
+            sourcer.sync(companies=FAKE_COMPANIES, path=other)
+        with mock.patch.dict(os.environ, {"JOBS_DB": other}):
+            pm = self.client.get("/roles/product-manager").get_data(as_text=True)
+            blr = self.client.get("/locations/bengaluru").get_data(as_text=True)
+        self.assertIn("2 open roles", pm)
+        self.assertIn("2 open roles", blr)
+        self.assertNotIn("Staff Engineer", blr)
+
     def test_function_filter_matches_titles(self):
         self.assertEqual(self.client.get("/api/jobs?function=staff").get_json()["total"], 1)
 
