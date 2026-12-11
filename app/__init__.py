@@ -140,10 +140,27 @@ BLOG_POSTS = [
 ]
 
 
+API_PAGE_SIZE = 50        # /api/jobs default page
+API_MAX_PAGE_SIZE = 200
+PAGE_LIST_LIMIT = 200     # server-rendered company/role/location/weekly lists
+
+
+def _int_arg(name, default, lo, hi):
+    try:
+        value = int(request.args.get(name, default))
+    except (TypeError, ValueError):
+        value = default
+    value = max(lo, value)
+    return min(hi, value) if hi is not None else value
+
+
 def create_app(test_config=None):
     app = Flask(__name__, template_folder="templates", static_folder="../static")
     app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(24)
     app.config["AUTO_SYNC"] = os.environ.get("AUTO_SYNC", "1") == "1"
+
+    if test_config:
+        app.config.update(test_config)
 
     def stats():
         return sourcer.counts()
@@ -158,13 +175,14 @@ def create_app(test_config=None):
         posts += blog.markdown_posts()
         return sorted(posts, key=lambda p: (p["date"], p["slug"]), reverse=True)
 
-    def ensure_synced():
-        if app.config["AUTO_SYNC"] and not stats()["total"]:
-            sourcer.sync()
+    # Sync in a background thread, never on a request: a full sync takes
+    # minutes and gunicorn kills requests after 30s. Pages serve whatever the
+    # DB holds meanwhile (boards are saved as they finish).
+    if app.config["AUTO_SYNC"]:
+        sourcer.start_background_sync(loop=True)
 
     @app.route("/")
     def index():
-        ensure_synced()
         return render_template("index.html",
                                favorites=session.get("favorites", []),
                                stats=stats())
@@ -177,34 +195,22 @@ def create_app(test_config=None):
 
     @app.route("/sourcer")
     def sourcer_dashboard():
-        ensure_synced()
         s = stats()
-        # Build company data with direct links to their ATS boards
+        per_company = {row["company"]: row["jobs"] for row in s["by_company"]}
         companies_data = []
         for key, cfg in sourcer.COMPANIES.items():
-            company_jobs = sourcer.search_jobs() if s["total"] else []
-            company_jobs = [j for j in company_jobs if j["company"] == cfg["name"]]
-            # Build ATS board URL
-            if cfg["ats"] == "greenhouse":
-                board_url = f"https://boards.greenhouse.io/{cfg['slug']}"
-            elif cfg["ats"] == "lever":
-                board_url = f"https://jobs.lever.co/{cfg['slug']}"
-            elif cfg["ats"] == "ashby":
-                board_url = f"https://jobs.ashbyhq.com/{cfg['slug']}"
-            else:
-                board_url = "#"
             companies_data.append({
                 "key": key,
                 "name": cfg["name"],
                 "ats": cfg["ats"],
                 "slug": cfg["slug"],
                 "fortune500": cfg.get("fortune500", False),
-                "job_count": len(company_jobs),
-                "board_url": board_url,
+                "job_count": per_company.get(cfg["name"], 0),
+                "board_url": sourcer.board_url(cfg),
             })
         # Sort by job count descending
         companies_data.sort(key=lambda x: x["job_count"], reverse=True)
-        max_jobs = max((c["job_count"] for c in companies_data), default=1)
+        max_jobs = max([c["job_count"] for c in companies_data] + [1])
         return render_template("pages/sourcer.html",
                                stats=s,
                                companies=companies_data,
@@ -215,13 +221,12 @@ def create_app(test_config=None):
         cfg = sourcer.COMPANIES.get(company_key)
         if not cfg:
             return render_template("pages/404.html", stats=stats()), 404
-        ensure_synced()
-        jobs = sourcer.search_jobs() if stats()["total"] else []
-        jobs = [j for j in jobs if j["company"].lower() == cfg["name"].lower()]
+        jobs = sourcer.search_jobs(company=cfg["name"], limit=PAGE_LIST_LIMIT)
         return render_template("pages/company.html",
                                  company=cfg,
                                  company_key=company_key,
                                  jobs=jobs,
+                                 total=sourcer.count_jobs(company=cfg["name"]),
                                  stats=stats())
 
     @app.route("/roles/<role_slug>")
@@ -229,12 +234,12 @@ def create_app(test_config=None):
         role_title = ROLE_SLUGS.get(role_slug)
         if not role_title:
             return render_template("pages/404.html", stats=stats()), 404
-        ensure_synced()
-        jobs = sourcer.search_jobs(function=role_title) if stats()["total"] else []
+        jobs = sourcer.search_jobs(function=role_title, limit=PAGE_LIST_LIMIT)
         return render_template("pages/role.html",
                                role=role_title,
                                role_slug=role_slug,
                                jobs=jobs,
+                               total=sourcer.count_jobs(function=role_title),
                                stats=stats())
 
     @app.route("/locations/<loc_slug>")
@@ -242,12 +247,12 @@ def create_app(test_config=None):
         location = LOCATION_SLUGS.get(loc_slug)
         if not location:
             return render_template("pages/404.html", stats=stats()), 404
-        ensure_synced()
-        jobs = sourcer.search_jobs(location=location) if stats()["total"] else []
+        jobs = sourcer.search_jobs(location=location, limit=PAGE_LIST_LIMIT)
         return render_template("pages/location.html",
                                location=location,
                                loc_slug=loc_slug,
                                jobs=jobs,
+                               total=sourcer.count_jobs(location=location),
                                stats=stats())
 
     # ── Blog ─────────────────────────────────────────────────────────
@@ -283,17 +288,16 @@ def create_app(test_config=None):
         """Admin page for AI-powered content generation using free OpenRouter models."""
         api_key_set = bool(os.environ.get("OPENROUTER_API_KEY", ""))
         # Build list of companies with job counts for the generator
-        ensure_synced()
         companies_data = []
-        all_jobs = sourcer.search_jobs() if stats()["total"] else []
+        per_company = {row["company"]: row["jobs"] for row in stats()["by_company"]}
         for key, cfg in sourcer.COMPANIES.items():
-            company_jobs = [j for j in all_jobs if j["company"] == cfg["name"]]
+            company_jobs = sourcer.search_jobs(company=cfg["name"], limit=30)
             titles = list(dict.fromkeys([j["title"] for j in company_jobs]))[:6]
             companies_data.append({
                 "key": key,
                 "name": cfg["name"],
                 "ats": cfg["ats"],
-                "job_count": len(company_jobs),
+                "job_count": per_company.get(cfg["name"], 0),
                 "top_titles": titles,
             })
         companies_data.sort(key=lambda x: x["job_count"], reverse=True)
@@ -316,16 +320,14 @@ def create_app(test_config=None):
 
         if content_type == "blog" and company_key in sourcer.COMPANIES:
             cfg = sourcer.COMPANIES[company_key]
-            jobs = sourcer.search_jobs()
-            company_jobs = [j for j in jobs if j["company"] == cfg["name"]]
+            company_jobs = sourcer.search_jobs(company=cfg["name"], limit=PAGE_LIST_LIMIT)
             from . import openrouter as or_api
             result = or_api.generate_for_company(company_key, cfg, company_jobs)
             return jsonify({"success": True, **result})
 
         if content_type == "meta" and company_key in sourcer.COMPANIES:
             cfg = sourcer.COMPANIES[company_key]
-            jobs = sourcer.search_jobs()
-            company_jobs = [j for j in jobs if j["company"] == cfg["name"]]
+            company_jobs = sourcer.search_jobs(company=cfg["name"], limit=PAGE_LIST_LIMIT)
             titles = [j["title"] for j in company_jobs]
             from . import openrouter as or_api
             meta = or_api.generate_company_meta_description(
@@ -336,14 +338,13 @@ def create_app(test_config=None):
             return jsonify({"success": True, "meta_description": meta})
 
         if content_type == "role_guide" and role_title:
-            jobs = sourcer.search_jobs()
-            role_jobs = [j for j in jobs if role_title.lower() in j.get("function", "").lower() or role_title.lower() in j["title"].lower()]
+            role_jobs = sourcer.search_jobs(function=role_title, limit=PAGE_LIST_LIMIT)
             companies = list(dict.fromkeys([j["company"] for j in role_jobs]))[:8]
             from . import openrouter as or_api
             guide = or_api.generate_role_guide(
                 role_title=role_title,
                 companies_hiring=companies,
-                total_openings=len(role_jobs),
+                total_openings=sourcer.count_jobs(function=role_title),
             )
             return jsonify({"success": True, "guide_html": guide})
 
@@ -380,10 +381,7 @@ Sitemap: {SITE_URL}/sitemap.xml
 
     @app.route("/weekly/<date_str>")
     def weekly_digest(date_str):
-        """Show jobs first seen on a specific week."""
-        ensure_synced()
-        all_jobs = sourcer.search_jobs()
-        # Filter jobs whose first_seen falls in the week starting date_str
+        """Show jobs posted (or first seen) in the week starting date_str."""
         from datetime import datetime, timedelta
         try:
             week_start = datetime.strptime(date_str, "%Y-%m-%d")
@@ -391,25 +389,10 @@ Sitemap: {SITE_URL}/sitemap.xml
         except ValueError:
             return render_template("pages/404.html", stats=stats()), 404
 
-        # Find jobs first seen this week
-        week_jobs = []
-        for job in all_jobs:
-            if job.get("posted"):
-                try:
-                    posted = datetime.fromisoformat(job["posted"].replace("Z", "+00:00"))
-                    if week_start <= posted < week_end:
-                        week_jobs.append(job)
-                except (ValueError, TypeError):
-                    pass
-            elif job.get("first_seen"):
-                try:
-                    first = datetime.fromisoformat(job["first_seen"].replace("Z", "+00:00"))
-                    if week_start <= first < week_end:
-                        week_jobs.append(job)
-                except (ValueError, TypeError):
-                    pass
-
+        week = dict(posted_from=week_start.strftime("%Y-%m-%d"), posted_to=week_end.strftime("%Y-%m-%d"))
+        week_jobs = sourcer.search_jobs(limit=PAGE_LIST_LIMIT, **week)
         return render_template("pages/weekly.html",
+                               total=sourcer.count_jobs(**week),
                                date_str=date_str,
                                week_start=week_start.strftime("%B %d, %Y"),
                                week_end=week_end.strftime("%B %d, %Y"),
@@ -424,8 +407,10 @@ Sitemap: {SITE_URL}/sitemap.xml
 
     @app.route("/api/sync", methods=["POST"])
     def api_sync():
-        sourcer.sync()
-        return jsonify(stats())
+        started = not sourcer.sync_running()
+        if started:
+            sourcer.start_background_sync(force=True)
+        return jsonify({"started": started, **stats()}), 202
 
     @app.route("/api/companies")
     def api_companies():
@@ -437,22 +422,28 @@ Sitemap: {SITE_URL}/sitemap.xml
         location_filter = request.args.get("location", "").strip()
         favorite_only = request.args.get("favorite", "false") == "true"
         use_demo = request.args.get("demo", "false") == "true"
+        limit = _int_arg("limit", API_PAGE_SIZE, 1, API_MAX_PAGE_SIZE)
+        offset = _int_arg("offset", 0, 0, None)
+        ids = session.get("favorites", []) if favorite_only else None
 
         if use_demo:
-            jobs = [j for j in DEMO_JOBS
-                    if function_filter.lower() in j["function"].lower()
-                    and location_filter.lower() in j["location"].lower()]
+            matches = [j for j in DEMO_JOBS
+                       if function_filter.lower() in j["function"].lower()
+                       and location_filter.lower() in j["location"].lower()
+                       and (ids is None or j["id"] in ids)]
+            total, jobs = len(matches), matches[offset:offset + limit]
         else:
-            ensure_synced()
-            jobs = sourcer.search_jobs(function_filter, location_filter)
-
-        if favorite_only:
-            fav_set = set(session.get("favorites", []))
-            jobs = [j for j in jobs if j["id"] in fav_set]
+            jobs = sourcer.search_jobs(function_filter, location_filter, ids=ids,
+                                       limit=limit, offset=offset)
+            total = sourcer.count_jobs(function_filter, location_filter, ids=ids)
 
         return jsonify({
             "jobs": jobs,
             "count": len(jobs),
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(jobs) < total,
             "filters": {
                 "function": function_filter,
                 "location": location_filter,

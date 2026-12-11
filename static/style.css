@@ -637,6 +637,16 @@ body {
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--f500-border) 30%, transparent);
 }
 
+/* ── Load more ─────────────────────────────────────────────── */
+.load-more {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    margin: 1.75rem 0 1rem;
+}
+.load-more[hidden] { display: none; }
+
 /* ── Empty State ───────────────────────────────────────────── */
 .empty {
     grid-column: 1 / -1;
@@ -1069,6 +1079,8 @@ body {
 .chart-bar.greenhouse { background: #22c55e; }
 .chart-bar.lever { background: #6366f1; }
 .chart-bar.ashby { background: #f59e0b; }
+.chart-bar.workday { background: #0ea5e9; }
+.chart-bar.amazon, .chart-bar.apple, .chart-bar.microsoft, .chart-bar.netflix { background: #ec4899; }
 .chart-bar.f500 { background: var(--f500-ink); }
 .chart-count {
     font-family: var(--font-display);

@@ -23,7 +23,7 @@
 {% block content %}
 <section class="hero">
     <h1>Good roles, straight from the source.</h1>
-    <p class="lede">Sourced live from Greenhouse, Lever and Ashby boards. Every apply link opens the company's own posting — no aggregators, no dead listings.</p>
+    <p class="lede">Sourced live from Greenhouse, Lever, Ashby and Workday boards, plus the Amazon, Apple, Microsoft and Netflix careers sites. Every apply link opens the company's own posting — no aggregators, no dead listings.</p>
 
     <div class="stats-bar reveal">
         <div class="stat-cell">
@@ -112,6 +112,11 @@
     <div class="card skeleton" aria-hidden="true"></div>
     <div class="card skeleton" aria-hidden="true"></div>
 </section>
+
+<div class="load-more" id="loadMoreWrap" hidden>
+    <p class="results-count" id="resultsCount"></p>
+    <button id="loadMore" class="btn btn-ghost" type="button">Load more</button>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -126,22 +131,54 @@
         try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
     };
 
-    async function fetchJobs() {
+    const PAGE_SIZE = 50;
+    let loaded = 0;      // jobs rendered for the current filters
+    let requestSeq = 0;  // drops responses for filters the user has since changed
+
+    // append=false starts over (filters changed); append=true loads the next page.
+    async function fetchJobs(append = false) {
+        const seq = ++requestSeq;
+        const offset = append ? loaded : 0;
         const params = new URLSearchParams({
             function: document.getElementById('filterFunction').value.trim(),
             location: document.getElementById('filterLocation').value.trim(),
-            favorite: document.getElementById('favoriteFilter').checked ? 'true' : 'false'
+            favorite: document.getElementById('favoriteFilter').checked ? 'true' : 'false',
+            limit: PAGE_SIZE,
+            offset
         });
-        const res = await fetch(`/api/jobs?${params}`);
-        const data = await res.json();
-        renderJobs(data.jobs);
+        const more = document.getElementById('loadMore');
+        more.disabled = true;
+        try {
+            const res = await fetch(`/api/jobs?${params}`);
+            const data = await res.json();
+            if (seq !== requestSeq) return;
+            renderJobs(data.jobs, append);
+            loaded = offset + data.jobs.length;
+            renderPager(data.total, data.has_more);
+        } finally {
+            if (seq === requestSeq) more.disabled = false;
+        }
     }
 
-    function renderJobs(jobs) {
+    function renderPager(total, hasMore) {
+        const wrap = document.getElementById('loadMoreWrap');
+        wrap.hidden = !total;
+        document.getElementById('resultsCount').textContent =
+            `Showing ${fmt(loaded)} of ${fmt(total)} roles`;
+        document.getElementById('loadMore').hidden = !hasMore;
+    }
+
+    let debounceTimer;
+    function fetchJobsSoon() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => fetchJobs(), 250);
+    }
+
+    function renderJobs(jobs, append) {
         const container = document.getElementById('jobsList');
         container.setAttribute('aria-busy', 'false');
 
-        if (!jobs || !jobs.length) {
+        if (!append && (!jobs || !jobs.length)) {
             container.innerHTML = `
                 <div class="empty">
                     <p class="empty-title">No roles match those filters.</p>
@@ -150,7 +187,7 @@
             return;
         }
 
-        container.innerHTML = jobs.map(job => {
+        const html = jobs.map(job => {
             const isFav = favorites.includes(job.id);
             const initial = (job.company || '?').trim().charAt(0).toUpperCase();
             return `
@@ -186,6 +223,8 @@
                     </div>
                 </article>`;
         }).join('');
+        if (append) container.insertAdjacentHTML('beforeend', html);
+        else container.innerHTML = html;
     }
 
     async function toggleFavorite(jobId) {
@@ -250,9 +289,10 @@
         if (card) toggleFavorite(card.dataset.id);
     });
 
-    document.getElementById('filterFunction').addEventListener('input', () => { fetchJobs(); });
-    document.getElementById('filterLocation').addEventListener('input', () => { fetchJobs(); });
+    document.getElementById('filterFunction').addEventListener('input', fetchJobsSoon);
+    document.getElementById('filterLocation').addEventListener('input', fetchJobsSoon);
     document.getElementById('favoriteFilter').addEventListener('change', () => { fetchJobs(); });
+    document.getElementById('loadMore').addEventListener('click', () => { fetchJobs(true); });
     document.getElementById('syncBtn').addEventListener('click', refreshJobs);
     document.getElementById('emailFavorites').addEventListener('click', emailFavorites);
 

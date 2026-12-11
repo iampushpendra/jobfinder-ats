@@ -18,7 +18,7 @@
 
     {% if jobs %}
     <section class="jobs-listing" aria-label="New job openings this week">
-        <p class="results-count">{{ jobs | length }} new role{{ 's' if jobs | length > 1 else '' }}</p>
+        <p class="results-count">{{ total }} new role{{ 's' if total > 1 else '' }}{% if total > jobs | length %} · showing the {{ jobs | length }} newest{% endif %}</p>
         {% for job in jobs %}
         <article class="card job-card">
             <div class="card-top">

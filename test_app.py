@@ -1,4 +1,5 @@
-"""Smoke tests — no network. Run with `python3 -m unittest test_app`."""
+"""Smoke tests — no network. Run with `python3 -m pytest -q test_app.py`."""
+import json
 import os
 import subprocess
 import sys
@@ -21,18 +22,19 @@ import daily_blog  # noqa: E402
 
 # The repo's real jobfinder export would otherwise be loaded into every test sync.
 sourcer.EXTERNAL_JSON = os.path.join(TMP, "no-jobfinder-export.json")
+sourcer.PAGE_DELAY = 0
 
 FAKE_COMPANIES = {"fakeco": {"name": "FakeCo", "ats": "fake", "slug": "fakeco", "fortune500": True}}
 
 
-def fake_posts(slug, name, fortune500):
+def fake_posts(cfg):
     return [
-        {"id": "101", "company": name, "title": "Staff Engineer", "location": "Remote",
+        {"id": "101", "company": cfg["name"], "title": "Staff Engineer", "location": "Remote",
          "function": "Engineering", "url": "https://boards.example/101",
-         "source": "fake", "fortune500": bool(fortune500), "posted": ""},
-        {"id": "102", "company": name, "title": "Product Designer", "location": "London",
+         "source": "fake", "fortune500": int(cfg.get("fortune500", False)), "posted": ""},
+        {"id": "102", "company": cfg["name"], "title": "Product Designer", "location": "London",
          "function": "Design", "url": "https://boards.example/102",
-         "source": "fake", "fortune500": bool(fortune500), "posted": ""},
+         "source": "fake", "fortune500": int(cfg.get("fortune500", False)), "posted": ""},
     ]
 
 
@@ -62,12 +64,176 @@ class SourcerTest(unittest.TestCase):
         sourcer.sync(companies=FAKE_COMPANIES, path=other)
         self.assertEqual(sourcer.counts(other)["total"], 2)
 
-        sourcer.FETCHERS["fake"] = lambda slug, name, f: [{
-            "id": "101", "company": name, "title": "Staff Engineer", "location": "Remote",
-            "function": "Engineering", "url": "https://boards.example/101",
-            "source": "fake", "fortune500": True}]
-        sourcer.sync(companies=FAKE_COMPANIES, path=other)
+        with mock.patch.dict(sourcer.FETCHERS, {"fake": lambda cfg: fake_posts(cfg)[:1]}):
+            sourcer.sync(companies=FAKE_COMPANIES, path=other)
         self.assertEqual(sourcer.counts(other)["total"], 1)
+
+    def test_failed_board_keeps_old_rows(self):
+        other = os.path.join(TMP, "failed.db")
+        sourcer.sync(companies=FAKE_COMPANIES, path=other)
+
+        def boom(cfg):
+            raise RuntimeError("board down")
+        with mock.patch.dict(sourcer.FETCHERS, {"fake": boom}):
+            sourcer.sync(companies=FAKE_COMPANIES, path=other)
+        self.assertEqual(sourcer.counts(other)["total"], 2)
+
+    def test_full_sync_drops_boards_removed_from_config(self):
+        other = os.path.join(TMP, "removed.db")
+        two = dict(FAKE_COMPANIES, gone={"name": "GoneCo", "ats": "fake2", "slug": "gone"})
+        fake2 = lambda cfg: [dict(j, id="g" + j["id"], source="fake2") for j in fake_posts(cfg)]
+        with mock.patch.dict(sourcer.FETCHERS, {"fake2": fake2}):
+            sourcer.sync(companies=two, path=other)
+            self.assertEqual(sourcer.counts(other)["total"], 4)
+            with mock.patch.object(sourcer, "COMPANIES", FAKE_COMPANIES):
+                sourcer.sync(path=other)
+        self.assertEqual(sourcer.counts(other)["by_source"], {"fake": 2})
+
+    def test_jobfinder_export_keeps_ats_rows(self):
+        other = os.path.join(TMP, "export.db")
+        export = os.path.join(TMP, "export.json")
+        with open(export, "w") as f:
+            json.dump({"jobs": [{"id": "jf-1", "source": "linkedin", "title": "PM", "company": "X",
+                                 "url": "https://linkedin.example/1"}]}, f)
+        wd = {"wdco": {"name": "WdCo", "ats": "workday", "slug": "wdco", "wd": 5, "site": "Ext"}}
+        with mock.patch.dict(sourcer.FETCHERS, {"workday": lambda cfg: [dict(j, source="workday") for j in fake_posts(cfg)]}), \
+                mock.patch.object(sourcer, "EXTERNAL_JSON", export):
+            sourcer.sync(companies=wd, path=other)
+            sourcer.sync(companies={}, path=other)  # export reload alone must not delete workday rows
+        self.assertEqual(sourcer.counts(other)["by_source"], {"workday": 2, "linkedin": 1})
+
+    def test_sync_skips_when_another_sync_holds_the_lock(self):
+        other = os.path.join(TMP, "locked.db")
+        with sourcer._sync_lock(other) as got:
+            self.assertTrue(got)
+            self.assertTrue(sourcer.sync_running(other))
+            self.assertIsNone(sourcer.sync(companies=FAKE_COMPANIES, path=other))
+        self.assertFalse(sourcer.sync_running(other))
+        self.assertEqual(sourcer.sync(companies=FAKE_COMPANIES, path=other)["total"], 2)
+
+    def test_background_sync_runs_off_thread_only_when_due(self):
+        other = os.path.join(TMP, "bg.db")
+        with mock.patch.object(sourcer, "COMPANIES", FAKE_COMPANIES):
+            self.assertTrue(sourcer.sync_due(other))
+            sourcer.start_background_sync(path=other).join(10)
+            self.assertEqual(sourcer.counts(other)["total"], 2)
+            self.assertFalse(sourcer.sync_due(other))
+            with mock.patch.object(sourcer, "sync") as sync:
+                sourcer.start_background_sync(path=other).join(10)
+                sync.assert_not_called()
+                sourcer.start_background_sync(path=other, force=True).join(10)
+                sync.assert_called_once()
+
+
+class Resp:
+    def __init__(self, data, status=200):
+        self.data, self.status_code, self.headers = data, status, {}
+
+    def json(self):
+        return self.data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise sourcer.requests.HTTPError(str(self.status_code))
+
+
+class FetcherTest(unittest.TestCase):
+    """Each fetcher against canned API payloads (requests.request is mocked)."""
+
+    def test_greenhouse_parses_and_caps(self):
+        jobs = [{"id": i, "title": f"Role {i}", "location": {"name": "NYC"}, "departments": [{"name": "Eng"}],
+                 "absolute_url": f"https://gh.example/{i}", "updated_at": "2026-12-01T10:00:00-05:00"}
+                for i in range(10)]
+        with mock.patch.object(sourcer.requests, "request", return_value=Resp({"jobs": jobs})) as req, \
+                mock.patch.object(sourcer, "MAX_JOBS_PER_COMPANY", 3):
+            out = sourcer.fetch_company("x", {"name": "X", "ats": "greenhouse", "slug": "x", "fortune500": True})
+        self.assertEqual(req.call_args[0][1], "https://boards-api.greenhouse.io/v1/boards/x/jobs")
+        self.assertEqual(len(out), 3)
+        self.assertEqual(out[0]["posted"], "2026-12-01T15:00:00+00:00")
+        self.assertEqual((out[0]["function"], out[0]["fortune500"], out[0]["source"]), ("Eng", 1, "greenhouse"))
+
+    def test_workday_pages_until_cap(self):
+        def page(method, url, json=None, **kw):
+            off = json["offset"]
+            return Resp({"total": 45 if off == 0 else 0, "jobPostings": [
+                {"title": f"Job {n}", "externalPath": f"/job/US-CA/Job_{n}", "locationsText": "US, CA",
+                 "postedOn": "Posted 3 Days Ago", "bulletFields": [f"R{n}"]}
+                for n in range(off, min(off + 20, 45))]})
+        cfg = {"name": "NVIDIA", "ats": "workday", "slug": "nvidia", "wd": 5, "site": "Ext"}
+        with mock.patch.object(sourcer.requests, "request", side_effect=page) as req:
+            out = sourcer.fetch_company("nvidia", cfg)
+        self.assertEqual(len(out), 45)
+        self.assertEqual([c.kwargs["json"]["offset"] for c in req.call_args_list], [0, 20, 40])
+        self.assertEqual(req.call_args[0][:2], ("POST", "https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/Ext/jobs"))
+        self.assertEqual(out[0]["id"], "wd-nvidia-R0")
+        self.assertEqual(out[0]["url"], "https://nvidia.wd5.myworkdayjobs.com/en-US/Ext/job/US-CA/Job_0")
+        self.assertTrue(out[0]["posted"])
+
+        with mock.patch.object(sourcer.requests, "request", side_effect=page) as req, \
+                mock.patch.object(sourcer, "MAX_JOBS_PER_COMPANY", 25):
+            self.assertEqual(len(sourcer.fetch_company("nvidia", cfg)), 25)
+        self.assertEqual(req.call_count, 2)
+
+    def test_workday_posted_on(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+        self.assertTrue(sourcer._workday_posted("Posted Today", now).startswith("2026-12-12"))
+        self.assertTrue(sourcer._workday_posted("Posted Yesterday", now).startswith("2026-12-11"))
+        self.assertTrue(sourcer._workday_posted("Posted 30+ Days Ago", now).startswith("2026-11-12"))
+        self.assertIsNone(sourcer._workday_posted("", now))
+
+    def test_big_tech_fetchers(self):
+        payloads = {
+            "amazon": {"hits": 1, "jobs": [{"id_icims": "123", "title": "SDE", "normalized_location": "Seattle, Washington, USA",
+                                            "job_category": "Software Development", "job_path": "/en/jobs/123/sde",
+                                            "posted_date": "December 11, 2026"}]},
+            "apple": {"res": {"totalRecords": 1, "searchResults": [{"id": "200-1", "positionId": "200", "postingTitle": "iOS Engineer",
+                                                                    "transformedPostingTitle": "ios-engineer", "team": {"teamName": "Software"},
+                                                                    "locations": [{"name": "Cupertino", "countryName": "United States of America"}],
+                                                                    "postDateInGMT": "2026-12-11T13:23:42.144Z"}]}},
+            "microsoft": {"data": {"count": 1, "positions": [{"id": 77, "name": "PM", "standardizedLocations": ["Redmond, WA, US"],
+                                                              "department": "Product", "positionUrl": "/careers/job/77", "postedTs": 1797005623}]}},
+            "netflix": {"count": 1, "positions": [{"id": 9, "name": "Producer", "locations": ["Los Angeles,California"],
+                                                   "department": "Content", "canonicalPositionUrl": "https://explore.jobs.netflix.net/careers/job/9",
+                                                   "t_create": 1796947200}]},
+        }
+        expected = {
+            "amazon": ("amzn-123", "https://www.amazon.jobs/en/jobs/123/sde", "Seattle, Washington, USA"),
+            "apple": ("apple-200-1", "https://jobs.apple.com/en-us/details/200/ios-engineer", "Cupertino, United States of America"),
+            "microsoft": ("msft-77", "https://apply.careers.microsoft.com/careers/job/77", "Redmond, WA, US"),
+            "netflix": ("nflx-9", "https://explore.jobs.netflix.net/careers/job/9", "Los Angeles,California"),
+        }
+        for ats, payload in payloads.items():
+            with mock.patch.object(sourcer.requests, "request", return_value=Resp(payload)) as req:
+                out = sourcer.fetch_company(ats, sourcer.COMPANIES[ats])
+            self.assertEqual(req.call_count, 1, ats)
+            self.assertEqual(len(out), 1, ats)
+            self.assertEqual((out[0]["id"], out[0]["url"], out[0]["location"]), expected[ats])
+            self.assertEqual((out[0]["source"], out[0]["fortune500"]), (ats, 1))
+            self.assertTrue(out[0]["posted"].startswith("2026-12-1"), ats)
+
+    def test_request_retries_throttling_then_gives_up(self):
+        with mock.patch.object(sourcer.time, "sleep"), \
+                mock.patch.object(sourcer.requests, "request", side_effect=[Resp({}, 429), Resp({"ok": 1})]):
+            self.assertEqual(sourcer._request("GET", "https://x.example"), {"ok": 1})
+        throttled = Resp({}, 429)
+        throttled.headers = {"Retry-After": "7"}
+        with mock.patch.object(sourcer.time, "sleep") as sleep, \
+                mock.patch.object(sourcer.requests, "request", side_effect=[throttled, Resp({"ok": 2})]):
+            self.assertEqual(sourcer._request("GET", "https://x.example"), {"ok": 2})
+        sleep.assert_called_once_with(7)
+        with mock.patch.object(sourcer.time, "sleep"), \
+                mock.patch.object(sourcer.requests, "request", return_value=Resp({}, 503)) as req:
+            self.assertIsNone(sourcer.fetch_company("x", {"name": "X", "ats": "greenhouse", "slug": "x"}))
+        self.assertEqual(req.call_count, 3)
+
+    def test_every_configured_board_has_a_fetcher(self):
+        for key, cfg in sourcer.COMPANIES.items():
+            self.assertIn(cfg["ats"], sourcer.FETCHERS, key)
+            if cfg["ats"] == "workday":
+                self.assertTrue(cfg.get("wd") and cfg.get("site"), key)
+        names = [c["name"] for c in sourcer.COMPANIES.values()]
+        self.assertEqual(len(names), len(set(names)))
 
 
 class AppTest(unittest.TestCase):
@@ -88,6 +254,43 @@ class AppTest(unittest.TestCase):
         self.assertEqual(data["count"], 2)
         self.assertTrue(all(j["url"].startswith("https://") for j in data["jobs"]))
         self.assertEqual(self.client.get("/api/jobs?function=design").get_json()["count"], 1)
+
+    def test_jobs_are_paginated(self):
+        first = self.client.get("/api/jobs?limit=1").get_json()
+        self.assertEqual((first["count"], first["total"], first["has_more"]), (1, 2, True))
+        second = self.client.get("/api/jobs?limit=1&offset=1").get_json()
+        self.assertEqual((second["count"], second["has_more"]), (1, False))
+        self.assertNotEqual(first["jobs"][0]["id"], second["jobs"][0]["id"])
+        clamped = self.client.get("/api/jobs?limit=100000&offset=-5").get_json()
+        self.assertEqual((clamped["limit"], clamped["offset"]), (200, 0))
+        self.assertEqual(self.client.get("/api/jobs?limit=abc").get_json()["limit"], 50)
+
+    def test_function_filter_matches_titles(self):
+        self.assertEqual(self.client.get("/api/jobs?function=staff").get_json()["total"], 1)
+
+    def test_sync_endpoint_starts_background_sync(self):
+        with mock.patch.object(sourcer, "start_background_sync") as start:
+            resp = self.client.post("/api/sync")
+        self.assertEqual(resp.status_code, 202)
+        self.assertTrue(resp.get_json()["started"])
+        start.assert_called_once_with(force=True)
+
+    def test_app_start_does_not_sync_inline(self):
+        with mock.patch.object(sourcer, "start_background_sync") as start, \
+                mock.patch.object(sourcer, "sync") as sync:
+            with mock.patch.dict(os.environ, {"AUTO_SYNC": "1"}):
+                create_app()
+        start.assert_called_once_with(loop=True)
+        sync.assert_not_called()
+
+    def test_sourcer_dashboard(self):
+        resp = self.client.get("/sourcer")  # fresh deploy: no configured board has rows yet
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("NVIDIA", resp.get_data(as_text=True))
+
+    def test_weekly_digest(self):
+        self.assertEqual(self.client.get("/weekly/2026-12-07").status_code, 200)
+        self.assertEqual(self.client.get("/weekly/not-a-date").status_code, 404)
 
     def test_demo_jobs_still_work(self):
         self.assertEqual(self.client.get("/api/jobs?demo=true").get_json()["count"], 7)
