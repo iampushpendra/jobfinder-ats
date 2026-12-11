@@ -258,8 +258,9 @@ COMPANIES = {
     # ── Big tech careers sites (US postings) ───────────────────────
     "amazon": {"name": "Amazon", "ats": "amazon", "slug": "amazon", "fortune500": True},
     "apple": {"name": "Apple", "ats": "apple", "slug": "apple", "fortune500": True},
-    # Microsoft answers ~3 requests per few seconds before throttling (10 jobs/page).
-    "microsoft": {"name": "Microsoft", "ats": "microsoft", "slug": "microsoft", "fortune500": True, "page_delay": 3},
+    # Microsoft throttles after ~10 pages even at 3s spacing (10 jobs/page), so take the newest 100.
+    "microsoft": {"name": "Microsoft", "ats": "microsoft", "slug": "microsoft", "fortune500": True,
+                  "page_delay": 3, "max": 100},
     "netflix": {"name": "Netflix", "ats": "netflix", "slug": "netflix", "fortune500": True},
 }
 
@@ -349,8 +350,9 @@ def _request(method, url, **kw):
 
 def _paged(fetch_page, page_size, cfg):
     """Collect rows page by page until the cap, a short page, or the reported total."""
+    cap = min(cfg.get("max", MAX_JOBS_PER_COMPANY), MAX_JOBS_PER_COMPANY)
     rows, offset = [], 0
-    while len(rows) < MAX_JOBS_PER_COMPANY:
+    while len(rows) < cap:
         if offset:
             time.sleep(cfg.get("page_delay", PAGE_DELAY))
         page, total = fetch_page(offset)
@@ -358,7 +360,7 @@ def _paged(fetch_page, page_size, cfg):
         offset += page_size
         if len(page) < page_size or (total is not None and offset >= total):
             break
-    return rows[:MAX_JOBS_PER_COMPANY]
+    return rows[:cap]
 
 
 def fetch_greenhouse(cfg):
