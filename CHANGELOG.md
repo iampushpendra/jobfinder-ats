@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.2.1 (2026-12-12)
+- Cloudflare Web Analytics beacon on every page (no cookies).
+
 ## 3.2.0 (2026-12-12)
 - `/feed.xml`: RSS feed of the newest 50 blog posts, linked from every page.
 - IndexNow: `scripts/indexnow.py` submits new or changed sitemap URLs to Bing, Yandex and others after each nightly deploy (key file in `static/`).
