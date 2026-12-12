@@ -86,6 +86,9 @@ class SalaryTest(unittest.TestCase):
             "The hiring range is $85,000-$95,000 in Austin and $100,000-$120,000 in New York.": (85000, 120000, "YEAR"),
             "Hourly rate: $18.50 to $22.75": (18.5, 22.75, "HOUR"),
             "The starting salary is $140,000 per year.": (140000, 140000, "YEAR"),
+            "Hourly Base Pay: $32.00 Annualized Incentive Target: $7,200. All employees are guaranteed to earn "
+            "$20/hour inclusive of base pay and incentives.": (32, 32, "HOUR"),
+            "US: $120,000—$150,000 USD Canada: $153,000—$161,500 CAD": (120000, 150000, "YEAR"),
         }
         for text, want in cases.items():
             self.assertEqual(enrich.salary_from_text(text), want, text)
@@ -95,7 +98,8 @@ class SalaryTest(unittest.TestCase):
                      "Salary: $1M", "$5,000 per month stipend", "Our customers manage $2 billion in assets.",
                      "$120,000 - $1,200,000", "Benefits: 401(k) with a $6,000 match.", "Relocation up to $15,000.",
                      "$25/hr", "Equity of $50,000 - $80,000 vests over 4 years.", "No dollars here.", "", None,
-                     "Up to $3,000 per year learning budget."):
+                     "Up to $3,000 per year learning budget.", "$153,000—$161,500 CAD",
+                     "Canada base pay: $100,000 - $130,000"):
             self.assertIsNone(enrich.salary_from_text(text), text)
 
     def test_structured_pay(self):
@@ -144,7 +148,10 @@ class SponsorshipTest(unittest.TestCase):
                      "Applicants must be authorized to work in the US without sponsorship now or in the future.",
                      "Must be legally authorized to work in the United States. No sponsorship.",
                      "Candidates must be US citizens due to government contract requirements.",
-                     "We sponsor visas for engineers. This role is not eligible for visa sponsorship."):  # no wins
+                     "We sponsor visas for engineers. This role is not eligible for visa sponsorship.",  # no wins
+                     "For US based roles only, the Company may not be able to employ candidates who have United "
+                     "States work authorization related to certain U.S. visa categories, or support future H-1B "
+                     "sponsorship at this time."):
             self.assertEqual(enrich.sponsorship(text), "no", text)
 
     def test_unknown(self):

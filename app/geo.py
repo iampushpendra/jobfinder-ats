@@ -537,7 +537,8 @@ def classify(texts, countries=(), search_us=False, us_employer=True):
         return False, "structured-foreign"
     if "foreign" in verdicts:
         return False, "text-foreign"
-    if verdicts and all(v == "remote" for v in verdicts):
+    # Remote plus nothing that names a place ("Remote" + an office called "Kickstarter General").
+    if "remote" in verdicts:
         return (True, "remote-us-employer") if us_employer else (False, "remote-unspecified")
     return False, "unknown"
 

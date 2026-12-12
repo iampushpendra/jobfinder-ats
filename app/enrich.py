@@ -276,12 +276,15 @@ _OTHER_PERIOD = re.compile(r"^\s*(?:USD\s*)?(?:/|per|a)\s*(?:month|mo|week|wk|da
 _BEFORE_HOUR = re.compile(r"(hourly|per hour|hour(?:ly)? (?:rate|pay|wage|range))[^$.]{0,40}$", re.I)
 _BEFORE_YEAR = re.compile(r"(salary|annual|base pay|base compensation|pay range|compensation range|"
                           r"base salary|on[- ]target earnings|ote)[^$.]{0,80}$", re.I)
-_BAD_CONTEXT = re.compile(r"(bonus|sign[- ]?on|signing|relocation|stipend|reimburse|allowance|tuition|"
+_FOREIGN_PAY = re.compile(r"(canad|\bCA\$|\bC\$|\buk\b|united kingdom|europe|\bmexic|\bontario|\bquebec|"
+                          r"british columbia|\bindia\b)[^$]{0,40}$", re.I)
+_BAD_CONTEXT = re.compile(r"(bonus|sign[- ]?on|guarantee|signing|relocation|stipend|reimburse|allowance|tuition|"
                           r"raised|funding|valuation|revenue|series [a-f]|invest|401\(?k\)?|equity|rsu|stock|"
                           r"grant|budget|assets|customers|arr\b|gmv|million|billion|per month|monthly|"
                           r"wellness|learning|fee|deposit|discount|credit|referral|award|prize|donat|"
                           r"match|loan|cost|spend|sales of|in sales|quota|deal)", re.I)
-_AFTER_BAD = re.compile(r"^\s*(?:USD\s*)?(?:in|of)?\s*(?:equity|rsus?|stock|bonus|annual bonus|sign|"
+_AFTER_BAD = re.compile(r"^\s*(?:CAD|C\$|CA\$|EUR|GBP|AUD|NZD|SGD|INR|JPY|CHF|MXN|BRL|ILS|HKD)\b|"
+                        r"^\s*(?:USD\s*)?(?:in|of)?\s*(?:equity|rsus?|stock|bonus|annual bonus|sign|"
                         r"relocation|million|billion|per month|a month|/\s*mo|/\s*month|in funding|in revenue|"
                         r"arr|of funding)", re.I)
 
@@ -340,6 +343,8 @@ def salary_from_text(text):
         if hi < lo:
             continue
         before = _this_sentence(text[max(0, m.start() - 60):m.start()])
+        if _FOREIGN_PAY.search(before):
+            continue
         if _BAD_CONTEXT.search(before) and not _BEFORE_YEAR.search(_this_sentence(text[max(0, m.start() - 120):m.start()])):
             continue
         if _AFTER_BAD.search(text[m.end():m.end() + 30]):
@@ -361,9 +366,10 @@ def salary_from_text(text):
             # A single amount needs both a pay word before it and an explicit period after it.
             if not re.search(r"(salary|pay|compensation|rate|wage|earn|starting)", before, re.I):
                 continue
-            if _BAD_CONTEXT.search(before[-40:]):
+            if _BAD_CONTEXT.search(before[-40:]) or _FOREIGN_PAY.search(before) or _AFTER_BAD.search(after):
                 continue
-            unit = HOUR if _HOUR_HINT.search(after) else YEAR if _YEAR_HINT.search(after) else None
+            unit = (HOUR if _HOUR_HINT.search(after) or _BEFORE_HOUR.search(before) else
+                    YEAR if _YEAR_HINT.search(after) or _BEFORE_YEAR.search(before) else None)
             if unit and _plausible(v, v, unit):
                 found.append((v, v, unit))
     if not found:
@@ -460,7 +466,8 @@ def salary_text(lo, hi, unit):
 
 # ── Visa sponsorship ────────────────────────────────────────────────
 
-_SENT_SPLIT = re.compile(r"(?<=[.!?;])\s+|\n+")
+# Sentence ends, but not after "U.S." / "e.g." / "i.e." ("... certain U.S. visa categories" is one sentence).
+_SENT_SPLIT = re.compile(r"(?<![A-Z]\.[A-Z]\.)(?<!e\.g\.)(?<!i\.e\.)(?<=[.!?;])\s+|\n+")
 _VISA_CONTEXT = re.compile(r"\b(visa|h-?1b|h1-b|immigration|work authori[sz]ation|authori[sz]ed to work|"
                            r"employment authori[sz]ation|work permit|green card|sponsorship|sponsor)\b", re.I)
 _SPONSOR = re.compile(r"\bsponsor(s|ed|ing|ship)?\b", re.I)

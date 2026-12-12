@@ -37,6 +37,8 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(geo.classify(["Remote"]), (True, "remote-us-employer"))
         self.assertEqual(geo.classify(["Remote"], us_employer=False), (False, "remote-unspecified"))
         self.assertEqual(geo.classify(["Remote", "Remote - Canada"]), (False, "text-foreign"))
+        self.assertEqual(geo.classify(["Remote", "Kickstarter General"]), (True, "remote-us-employer"))
+        self.assertEqual(geo.classify(["Remote", "London, UK"]), (False, "text-foreign"))
 
     def test_structured_data_wins(self):
         self.assertEqual(geo.classify(["Hybrid"], countries=["US"]), (True, "structured"))
