@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.0 (2026-12-12)
+- `/feed.xml`: RSS feed of the newest 50 blog posts, linked from every page.
+- IndexNow: `scripts/indexnow.py` submits new or changed sitemap URLs to Bing, Yandex and others after each nightly deploy (key file in `static/`).
+
 ## 3.1.0 (2026-12-12)
 - `/sitemap.xml` is now a sitemap index: `/sitemap-blog.xml` (every post, dated) and `/sitemap-pages.xml` (job pages, dated by the last sync). Rebuilt nightly, so new posts appear the night they're written.
 

@@ -4,7 +4,7 @@ Production is a static build of this app (scripts/build_static.py) on Cloudflare
 Pages; `./start.sh` runs it locally against whatever jobs.db holds.
 """
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from flask import Flask, abort, jsonify, render_template, request, Response
 
@@ -293,6 +293,27 @@ def create_app(test_config=None):
             dates = [d for _, d in entries if d]
             xml += f"  <sitemap><loc>{base}/{name}</loc>" + (f"<lastmod>{max(dates)}</lastmod>" if dates else "") + "</sitemap>\n"
         return Response(xml + "</sitemapindex>\n", mimetype="application/xml")
+
+    @app.route("/feed.xml")
+    def feed():
+        """RSS 2.0 for the blog: the newest 50 posts."""
+        from email.utils import format_datetime
+        from xml.sax.saxutils import escape
+        base = site_url()
+        items = []
+        for p in all_posts()[:50]:
+            when = format_datetime(datetime.strptime(p["date"], "%Y-%m-%d").replace(tzinfo=timezone.utc))
+            link = f"{base}/blog/{p['slug']}"
+            items.append(f"<item><title>{escape(p['title'])}</title><link>{link}</link>"
+                         f"<guid isPermaLink=\"true\">{link}</guid><pubDate>{when}</pubDate>"
+                         f"<description>{escape(p.get('description') or '')}</description></item>")
+        xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" '
+               'xmlns:atom="http://www.w3.org/2005/Atom"><channel>'
+               f"<title>Fortune 500 Job Board: hiring data</title><link>{base}/blog</link>"
+               f'<atom:link href="{base}/feed.xml" rel="self" type="application/rss+xml"/>'
+               "<description>Daily posts on who is hiring, built from live job listings.</description>"
+               "<language>en</language>" + "".join(items) + "</channel></rss>\n")
+        return Response(xml, mimetype="application/rss+xml")
 
     @app.route("/sitemap-blog.xml")
     def sitemap_blog():

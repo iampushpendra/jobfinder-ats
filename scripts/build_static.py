@@ -70,7 +70,7 @@ def build(out, today=None):
         write(tmp, page_file(path), get(path))
     write(tmp, "404.html", get("/__no_such_page__", 404))
     write(tmp, "robots.txt", get("/robots.txt"))
-    for name in ("sitemap.xml", "sitemap-blog.xml", "sitemap-pages.xml"):
+    for name in ("sitemap.xml", "sitemap-blog.xml", "sitemap-pages.xml", "feed.xml"):
         write(tmp, name, get(f"/{name}"))
 
     shards, manifest = jobdata.shards(), jobdata.manifest()
@@ -87,6 +87,8 @@ def build(out, today=None):
             # Served at the root; the rewrite stops Pages' .html -> extensionless redirect.
             shutil.copy(f, tmp / f.name)
             redirects.append(f"/{f.name} /{f.stem} 200")
+        elif re.fullmatch(r"[0-9a-f]{32}\.txt", f.name):
+            shutil.copy(f, tmp / f.name)  # IndexNow key file, must sit at the root (scripts/indexnow.py)
         else:
             (tmp / "static").mkdir(exist_ok=True)
             shutil.copy(f, tmp / "static" / f.name)

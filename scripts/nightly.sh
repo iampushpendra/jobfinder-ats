@@ -71,4 +71,6 @@ fi
 # Cloudflare Pages is now part of Workers; `pages deploy` no longer works for this project.
 # A deploy is atomic: the old version stays live unless the whole upload succeeds.
 npx -y wrangler@4 deploy --name "$PROJECT" --message "nightly $(date +%F): $total jobs"
+echo "--- IndexNow"
+.venv/bin/python scripts/indexnow.py || echo "warning: IndexNow submit failed; next night retries"
 echo "=== done $(date '+%H:%M:%S'): $total jobs deployed to $PROJECT ==="

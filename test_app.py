@@ -337,6 +337,12 @@ class AppTest(unittest.TestCase):
         self.assertIn("/companies/", pages)
         self.assertNotIn("/blog/", pages)
 
+    def test_feed_xml(self):
+        body = self.client.get("/feed.xml").get_data(as_text=True)
+        self.assertIn("<rss", body)
+        self.assertIn("/blog/apply-direct-greenhouse-linkedin</link>", body)
+        self.assertIn('type="application/rss+xml"', self.client.get("/").get_data(as_text=True))
+
     def test_robots_txt(self):
         body = self.client.get("/robots.txt").get_data(as_text=True)
         self.assertIn("Sitemap:", body)
