@@ -39,7 +39,7 @@
 
         <p>Stripe uses <strong>Lever</strong> as their ATS. Their official careers page lives at <code>stripe.com/jobs</code> and pulls from Lever's API. The roles update frequently — some positions open and close within a single week.</p>
 
-        <p>We poll Stripe's Lever board directly. You can <a href="/companies/stripe">browse all live Stripe openings</a> with direct apply links — no aggregator delay, no dead listings.</p>
+        <p>We poll Stripe's Lever board directly. You can {% if live_company('stripe') %}<a href="/companies/stripe">browse all live Stripe openings</a>{% else %}browse all live Stripe openings{% endif %} with direct apply links — no aggregator delay, no dead listings.</p>
 
         <h2>The Stripe Interview Process</h2>
 
@@ -95,7 +95,7 @@
 
         <p>Stripe's recruiters read cover letters. A bad one gets ignored. A good one gets forwarded.</p>
 
-        <p><a href="/companies/stripe" class="btn btn-solid">See live Stripe openings →</a></p>
+        <p>{% if live_company('stripe') %}<a href="/companies/stripe" class="btn btn-solid">See live Stripe openings →</a>{% else %}See live Stripe openings →{% endif %}</p>
     </section>
 </article>
 {% endblock %}

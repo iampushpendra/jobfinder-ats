@@ -13,8 +13,8 @@
         <span class="chip chip-loc">{{ job.location }}</span>
         {% if v.mode in ('remote', 'hybrid') %}<span class="chip chip-mode">{{ v.mode_label }}</span>{% endif %}
         {% if v.level != 'mid' %}<span class="chip">{{ v.level_label }}</span>{% endif %}
-        {% if v.exp %}<span class="chip chip-strong">{{ v.exp }}</span>{% endif %}
-        {% if v.salary %}<span class="chip chip-strong">{{ v.salary }}</span>{% endif %}
+        {% if v.salary %}<span class="chip chip-pay">{{ v.salary }}</span>{% endif %}
+        {% if v.visa %}<span class="chip chip-visa-{{ v.visa }}">{{ v.visa_label }}</span>{% endif %}
     </div>
     <div class="card-foot">
         <span class="foot-meta">{% if v.ts %}<time class="posted" data-ts="{{ v.ts }}" data-kind="{{ v.kind }}" datetime="{{ v.iso }}" title="{{ v.date }}">{{ v.label }}</time>{% endif %}<span class="host">{{ v.host }}</span></span>

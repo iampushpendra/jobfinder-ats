@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Write today's data-driven blog posts from the job store, optionally publish them.
+"""Write today's data-driven blog posts about US hiring from the job store, optionally publish them.
 
-Every post is built from the jobs we hold right now (a fresh sync of the ATS boards
-plus data/jobfinder.json): real counts, who is hiring, seniority/team mix and a
-list of live openings. An LLM (OpenRouter, app/openrouter.py) only writes the short
-intro, and only from the computed numbers; without a key, or when its answer
-cites numbers we did not give it, a deterministic intro is used instead.
+Every post is built from the US jobs we hold right now (a fresh sync of the company
+careers pages): real counts, who is hiring, pay ranges where employers publish them,
+seniority/team mix and a list of live openings. An LLM (OpenRouter, app/openrouter.py)
+only writes the short intro, and only from the computed numbers; without a key, or when
+its answer cites numbers we did not give it, a deterministic intro is used instead.
 
 Topic picking:
-  * candidate topics = PM jobs in India by city / level / specialty / company /
-    city x level / new this week, plus ATS roles by company / remote / city / team;
+  * candidate topics = role x US metro, tech jobs by metro, company roundups, remote (US)
+    by team, salary roundups by role, and new this week by role;
   * skip a topic with fewer than --min-jobs distinct jobs;
   * skip a topic published within --cooldown-days, or whose slug already exists;
   * skip near-duplicates: job sets overlapping (Jaccard >= 0.5) with a post picked
@@ -35,35 +35,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import blog, sourcer  # noqa: E402
+from app import blog, enrich, geo, jobdata, sourcer  # noqa: E402
 
-ATS = set(sourcer.ATS_SOURCES)
 COMPANY_KEYS = {cfg["name"].lower(): key for key, cfg in sourcer.COMPANIES.items()}
-LOCATION_PAGES = {"remote", "san-francisco", "new-york", "seattle", "austin", "london",
-                  "bengaluru", "dublin", "toronto"}
 JACCARD_LIMIT = 0.5
 LIST_LIMIT = 25
-
-INDIA_CITIES = [
-    ("Bengaluru", "bengaluru", r"bengaluru|bangalore"),
-    ("Mumbai", "mumbai", r"mumbai|thane"),
-    ("Delhi NCR", "delhi-ncr", r"delhi|gurugram|gurgaon|noida|ghaziabad|faridabad"),
-    ("Hyderabad", "hyderabad", r"hyderabad"),
-    ("Pune", "pune", r"\bpune\b"),
-    ("Chennai", "chennai", r"chennai"),
-]
-WORLD_CITIES = [
-    ("San Francisco Bay Area", "san-francisco",
-     r"san francisco|bay area|\bsf\b|palo alto|mountain view|menlo park|san jose|sunnyvale|oakland"),
-    ("New York", "new-york", r"new york|\bnyc\b"),
-    ("Seattle", "seattle", r"seattle|bellevue|kirkland"),
-    ("London", "london", r"london"),
-    ("Toronto", "toronto", r"toronto"),
-    ("Dublin", "dublin", r"dublin"),
-    ("Singapore", "singapore", r"singapore"),
-    ("Tokyo", "tokyo", r"tokyo"),
-    ("Bengaluru", "bengaluru", r"bengaluru|bangalore"),
-]
+METROS = [(slug, name) for slug, name, _ in geo.METROS]
+METRO_NAMES = dict(METROS)
+ROLE_PHRASES = {slug: name for slug, name in jobdata.ROLE_SLUGS.items()}
 LEVELS = [  # (label, slug, plural phrase, test) — first match wins
     ("Director / Head", "director-head-of-product", "Director and Head of Product",
      r"\b(director|head|vp|vice president|chief|cpo)\b"),
@@ -116,24 +95,49 @@ def team(title):
     return next((name for name, rx in TEAMS if has(rx, title)), "Other")
 
 
-def is_india(job):
-    loc = job.get("location") or ""
-    return "india" in loc.lower() or any(has(rx, loc) for _, _, rx in INDIA_CITIES)
-
-
-def is_pm(job):
-    return job.get("function") == "Product Management" or has(r"product manag|\bapm\b", job["title"])
+def role_of(job):
+    """The role page slug a job belongs to (jobdata.ROLE_TERMS), or None."""
+    title, func = (job["title"] or "").lower(), (job.get("function") or "").lower()
+    return next((slug for slug, terms in jobdata.ROLE_TERMS.items()
+                 if any(t in title or t in func for t in terms)), None)
 
 
 def is_remote(job):
-    return "remote" in (job.get("location") or "").lower()
+    return jobdata.work_mode(job["title"], job.get("location"), job.get("workplace")) == "remote"
 
 
-def city_of(job, cities):
-    return next((name for name, _, rx in cities if has(rx, job.get("location"))), None)
+def geo_tags(job):
+    return (job.get("geo") or "").split()
+
+
+def metro_of(job):
+    return next((METRO_NAMES[t] for t in geo_tags(job) if t in METRO_NAMES), None)
+
+
+def annual_mid(job):
+    """Midpoint of the stated pay range as a yearly amount, or None."""
+    if not job.get("salary_min") or not job.get("salary_unit"):
+        return None
+    lo, hi = enrich.annual(job["salary_min"], job.get("salary_max") or job["salary_min"], job["salary_unit"])
+    return (lo + hi) / 2
+
+
+def median(values):
+    v = sorted(values)
+    if not v:
+        return None
+    m = len(v) // 2
+    return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2
+
+
+def money_k(x):
+    return f"${round(x / 1000):,}K"
 
 
 def posted(job):
+    """The posting date, when the board gives one (Greenhouse only says when a job was last edited)."""
+    if (job.get("date_kind") or "posted") != "posted":
+        return None
     try:
         return datetime.fromisoformat((job.get("posted") or "").replace("Z", "+00:00")).date()
     except ValueError:
@@ -157,82 +161,63 @@ def slugify(text):
 
 # ── Topics ──────────────────────────────────────────────────────────
 
+def location_pages(jobs):
+    """Location page slugs that will exist for this job set (same rule as jobdata.location_pages)."""
+    tally = Counter(t for j in jobs for t in set(geo_tags(j)))
+    return {slug for slug, (_, tag) in jobdata.LOCATION_SLUGS.items() if tally[tag] >= jobdata.LOCATION_MIN_JOBS}
+
+
 def topics(jobs, today):
     """Every candidate topic for today's data. select() narrows the full job list."""
-    pm_india = lambda j: is_pm(j) and is_india(j)  # noqa: E731
-    ats = lambda j: j["source"] in ATS  # noqa: E731
+    pages = location_pages(jobs)
     out = []
 
-    def add(family, ident, phrase, select, tags, links, kind, single_city=False, company=None, slug=None,
-            about=None):
+    def add(family, ident, phrase, select, tags, links, single_city=False, company=None, slug=None,
+            about=None, mix="team", salary=False):
         out.append({"key": f"{family}:{ident}", "family": family, "phrase": phrase, "select": select,
                     "about": about or phrase.replace(" Jobs", " roles"),
-                    "tags": tags, "links": links, "kind": kind, "single_city": single_city,
+                    "tags": tags, "links": links, "single_city": single_city, "mix": mix, "salary": salary,
                     "company": company, "slug": slug or f"{slugify(phrase)}-{today:%B-%Y}".lower()})
 
-    pm_links = [("Live product manager roles", "/roles/product-manager")]
-    for name, slug, rx in INDIA_CITIES:
-        links = pm_links + ([(f"All jobs in {name}", f"/locations/{slug}")] if slug in LOCATION_PAGES else [])
-        add("pm-city", slug, f"Product Manager Jobs in {name}",
-            lambda j, rx=rx: pm_india(j) and has(rx, j["location"]),
-            ["product-manager", "india", slug], links, "pm", single_city=True)
-    for label, slug, plural, _ in LEVELS:
-        add("pm-level", slug, f"{plural} Jobs in India",
-            lambda j, label=label: pm_india(j) and level(j["title"]) == label,
-            ["product-manager", "india", slug], pm_links, "pm")
-    for phrase, slug, rx in SPECIALTIES:
-        add("pm-specialty", slug, f"{phrase} Jobs in India",
-            lambda j, rx=rx: pm_india(j) and has(rx, j["title"]),
-            ["product-manager", "india", slug], pm_links, "pm")
-    for company, n in Counter(j["company"] for j in dedupe(filter(pm_india, jobs))).items():
-        if n < 3 or company.lower() == "unknown":
-            continue
-        key = COMPANY_KEYS.get(company.lower())
-        links = pm_links + ([(f"All {company} jobs", f"/companies/{key}")] if key else [])
-        add("pm-company", slugify(company), f"{company} Product Manager Jobs in India",
-            lambda j, c=company: pm_india(j) and j["company"] == c,
-            ["product-manager", "india", slugify(company)], links, "pm", company=company)
-    week_start = today - timedelta(days=6)
-    add("pm-new-week", f"{today:%G-W%V}", "New Product Manager Jobs in India This Week",
-        lambda j: pm_india(j) and (posted(j) or date.min) >= week_start,
-        ["product-manager", "india", "new-this-week"], pm_links, "pm",
-        slug=f"new-product-manager-jobs-india-week-of-{week_start.isoformat()}",
-        about="Product Manager roles in India that are new this week")
-    for name, slug, rx in INDIA_CITIES[:3]:
-        for label, lslug, plural, _ in LEVELS[1:3]:
-            add("pm-city-level", f"{slug}:{lslug}", f"{plural} Jobs in {name}",
-                lambda j, rx=rx, label=label: pm_india(j) and has(rx, j["location"])
-                and level(j["title"]) == label,
-                ["product-manager", "india", slug, lslug], pm_links, "pm", single_city=True)
+    def loc_link(slug, name):
+        return [(f"All jobs in {name}", f"/locations/{slug}")] if slug in pages else []
 
+    for rslug, rname in ROLE_PHRASES.items():
+        role_link = [(f"All {rname} jobs in the US", f"/roles/{rslug}")]
+        for mslug, mname in METROS:
+            add("role-metro", f"{rslug}:{mslug}", f"{rname} Jobs in {mname}",
+                lambda j, r=rslug, m=mslug: role_of(j) == r and m in geo_tags(j),
+                [rslug, mslug, "us-jobs"], role_link + loc_link(mslug, mname), single_city=True,
+                about=f"{rname} roles in {mname}", mix="level")
+        add("salary", rslug, f"{rname} Salaries in the US",
+            lambda j, r=rslug: role_of(j) == r and annual_mid(j),
+            [rslug, "salary", "us-jobs"], role_link, about=f"{rname} roles with a published pay range",
+            mix="level", salary=True, slug=f"{rslug}-salaries-in-the-us-{today:%B-%Y}".lower())
+        week_start = today - timedelta(days=6)
+        add("new-week", f"{rslug}:{today:%G-W%V}", f"New {rname} Jobs in the US This Week",
+            lambda j, r=rslug: role_of(j) == r and (posted(j) or date.min) >= week_start,
+            [rslug, "new-this-week", "us-jobs"], role_link, mix="level",
+            slug=f"new-{rslug}-jobs-us-week-of-{week_start.isoformat()}",
+            about=f"{rname} roles in the US first posted this week")
+    for mslug, mname in METROS:
+        add("metro", mslug, f"Tech Company Jobs in {mname}", lambda j, m=mslug: m in geo_tags(j),
+            [mslug, "tech-companies", "us-jobs"], loc_link(mslug, mname), single_city=True,
+            about=f"roles at top companies in {mname}")
     for key, cfg in sourcer.COMPANIES.items():
-        add("ats-company", key, f"{cfg['name']} Is Hiring: Open Roles by Team",
-            lambda j, c=cfg["name"]: ats(j) and j["company"] == c,
-            [key, "tech-companies"], [(f"All live {cfg['name']} roles", f"/companies/{key}")], "ats",
-            company=cfg["name"], slug=f"{key}-is-hiring-open-roles-by-team-{today:%B-%Y}".lower(),
-            about=f"roles at {cfg['name']}")
-    remote_links = [("All remote roles", "/locations/remote")]
-    add("ats-remote", "all", "Remote Jobs at Top Tech Companies", lambda j: ats(j) and is_remote(j),
-        ["remote", "tech-companies"], remote_links, "ats", about="remote roles at top tech companies",
-        single_city=True)
-    for team_name in ("Engineering", "Sales & GTM", "Product Management", "Research & ML"):
-        add("ats-remote", slugify(team_name), f"Remote {team_name} Jobs at Top Tech Companies",
-            lambda j, t=team_name: ats(j) and is_remote(j) and team(j["title"]) == t,
-            ["remote", "tech-companies", slugify(team_name)], remote_links, "ats",
-            about=f"remote {team_name} roles at top tech companies", single_city=True)
-    for name, slug, rx in WORLD_CITIES:
-        links = [(f"All jobs in {name}", f"/locations/{slug}")] if slug in LOCATION_PAGES else []
-        add("ats-city", slug, f"Tech Company Jobs in {name}",
-            lambda j, rx=rx: ats(j) and has(rx, j["location"]),
-            ["tech-companies", slug], links, "ats", single_city=True,
-            about=f"roles at top tech companies in {name}")
-    for team_name in dict(TEAMS):
-        page = TEAM_ROLE_PAGES.get(team_name)
-        add("ats-team", slugify(team_name), f"{team_name} Jobs at Top Tech Companies",
-            lambda j, t=team_name: ats(j) and team(j["title"]) == t,
-            ["tech-companies", slugify(team_name)],
-            [(f"Live {team_name} roles", f"/roles/{page}")] if page else [], "ats",
-            about=f"{team_name} roles at top tech companies")
+        add("company", key, f"{cfg['name']} Is Hiring in the US: Open Roles by Team",
+            lambda j, c=cfg["name"]: j["company"] == c,
+            [key, "tech-companies", "us-jobs"], [(f"All {cfg['name']} jobs in the US", f"/companies/{key}")],
+            company=cfg["name"], slug=f"{key}-is-hiring-in-the-us-open-roles-by-team-{today:%B-%Y}".lower(),
+            about=f"US roles at {cfg['name']}")
+    remote_links = [("All remote (US) roles", "/locations/remote")]
+    add("remote-us", "all", "Remote Jobs in the US at Top Companies", is_remote,
+        ["remote", "us-jobs"], remote_links, about="remote roles open to US candidates", single_city=True)
+    for team_name in ("Engineering", "Sales & GTM", "Product Management", "Research & ML", "Design",
+                      "Data & Analytics", "Marketing"):
+        add("remote-us", slugify(team_name), f"Remote {team_name} Jobs in the US",
+            lambda j, t=team_name: is_remote(j) and team(j["title"]) == t,
+            ["remote", slugify(team_name), "us-jobs"], remote_links,
+            about=f"remote {team_name} roles open to US candidates", single_city=True)
     return out
 
 
@@ -261,8 +246,7 @@ def plan(jobs, today, done, target=10, min_jobs=5, cooldown_days=30, per_family=
         t["jobs"] = dedupe(filter(t["select"], jobs))
         if t["key"] in recent or t["slug"] in slugs:
             skipped.append((t["key"], "published recently"))
-        elif t["kind"] == "ats" and t["company"] and \
-                sum(map(t["select"], jobs)) >= sourcer.MAX_JOBS_PER_COMPANY:
+        elif t["company"] and sum(map(t["select"], jobs)) >= sourcer.MAX_JOBS_PER_COMPANY:
             skipped.append((t["key"], "board truncated at the per-company fetch cap"))
         elif len(t["jobs"]) < min_jobs:
             skipped.append((t["key"], f"thin data ({len(t['jobs'])} jobs)"))
@@ -303,32 +287,37 @@ def facts(topic, today):
     n = len(jobs)
     week = today - timedelta(days=6)
     companies = Counter(j["company"] for j in jobs)
-    mix = Counter(level(j["title"]) if topic["kind"] == "pm" else team(j["title"]) for j in jobs)
-    cities = INDIA_CITIES if topic["kind"] == "pm" else WORLD_CITIES
-    where = Counter(city_of(j, cities) or ("Remote" if is_remote(j) else "Other locations") for j in jobs)
-    # Greenhouse only exposes updated_at, which moves on every edit: not a posting date.
-    dated = [j for j in jobs if j["source"] != "greenhouse" and posted(j)]
-    themes = Counter()
+    mix = Counter(level(j["title"]) if topic["mix"] == "level" else team(j["title"]) for j in jobs)
+    where = Counter(metro_of(j) or ("Remote (US)" if is_remote(j) else "Elsewhere in the US") for j in jobs)
+    dated = [j for j in jobs if posted(j)]
+    paid = [m for m in map(annual_mid, jobs) if m]
+    pay_by_level = {}
     for j in jobs:
-        for phrase, slug, rx in SPECIALTIES:
-            if has(rx, j["title"]):
-                themes[phrase.replace(" Product Manager", "")] += 1
+        m = annual_mid(j)
+        if m:
+            pay_by_level.setdefault(level(j["title"]), []).append(m)
     return {
         "topic": topic["phrase"], "as_of": today.isoformat(), "open_roles": n,
         "companies": len(companies), "dated_listings": len(dated),
         "new_last_7_days": sum(posted(j) >= week for j in dated),
         "top_companies": companies.most_common(10),
         "top5_share_pct": pct(sum(c for _, c in companies.most_common(5)), n),
-        "mix_label": "level" if topic["kind"] == "pm" else "team", "mix": mix.most_common(),
+        "mix_label": topic["mix"], "mix": mix.most_common(),
         "locations": where.most_common(8), "remote": sum(map(is_remote, jobs)),
-        "title_themes": themes.most_common(4),
+        "with_pay": len(paid), "with_pay_pct": pct(len(paid), n),
+        "median_pay_k": round(median(paid) / 1000) if paid else None,
+        "pay_p25_k": round(sorted(paid)[len(paid) // 4] / 1000) if len(paid) >= 4 else None,
+        "pay_p75_k": round(sorted(paid)[(3 * len(paid)) // 4] / 1000) if len(paid) >= 4 else None,
+        "median_pay_by_level_k": [(lvl, round(median(v) / 1000), len(v)) for lvl, v in
+                                  sorted(pay_by_level.items(), key=lambda kv: -len(kv[1])) if len(v) >= 3],
+        "sponsors": sum(j.get("visa") == "yes" for j in jobs),
         "senior_plus_pct": pct(sum(level(j["title"]) in ("Senior", "Lead / Principal / Group", "Director / Head")
                                    for j in jobs), n),
     }
 
 
 def long_date(d):
-    return f"{d.day} {d:%B %Y}"
+    return f"{d:%B} {d.day}, {d.year}"
 
 
 def template_intro(topic, f, today):
@@ -340,9 +329,12 @@ def template_intro(topic, f, today):
         lines.append(fresh(f)[0].upper() + fresh(f)[1:] + ".")
     if k > 1:
         names = ", ".join(f"{c} ({m})" for c, m in top)
-        share = f"; the top five hold {f['top5_share_pct']}% of all listings" if topic["kind"] == "pm" else ""
+        share = f"; the top five hold {f['top5_share_pct']}% of all listings" if f["companies"] > 5 else ""
         lines.append(f"The busiest employers are {names}{share}.")
-    if f["mix"]:
+    if f["median_pay_k"] and f["with_pay"] >= 5:
+        lines.append(f"Of the {f['with_pay']} listings that state pay, the median midpoint is "
+                     f"${f['median_pay_k']}K a year.")
+    elif f["mix"]:
         label, m = f["mix"][0]
         lines.append(f"By {f['mix_label']}, {label} is the largest group with {m} roles ({pct(m, n)}%).")
     return " ".join(lines)
@@ -360,16 +352,19 @@ def fresh(f):
 
 def observations(topic, f):
     n, out = f["open_roles"], []
-    if f["companies"] > 5 and topic["kind"] == "pm":
+    if f["companies"] > 5:
         out.append(f"Hiring is {'concentrated' if f['top5_share_pct'] >= 40 else 'spread out'}: the top five "
                    f"companies post {f['top5_share_pct']}% of roles, the other {f['companies'] - 5} share the rest.")
-    if topic["kind"] == "pm":
+    if f["mix_label"] == "level":
         out.append(f"{f['senior_plus_pct']}% of roles are Senior or above (Senior, Lead/Principal/Group, "
                    f"Director/Head); titles without a seniority marker make up most of the rest.")
-    elif f["remote"] and "remote" not in topic["key"]:
-        out.append(f"{f['remote']} roles ({pct(f['remote'], n)}%) are listed as remote.")
-    for theme, m in f["title_themes"][:2]:
-        out.append(f"{theme} appears in {m} job titles ({pct(m, n)}%).")
+    if f["remote"] and "remote" not in topic["key"]:
+        out.append(f"{f['remote']} roles ({pct(f['remote'], n)}%) are remote within the US.")
+    if f["with_pay"] and not topic["salary"]:
+        out.append(f"{f['with_pay']} listings ({f['with_pay_pct']}%) publish a pay range"
+                   + (f"; their median midpoint is ${f['median_pay_k']}K a year." if f["with_pay"] >= 5 else "."))
+    if f["sponsors"]:
+        out.append(f"{f['sponsors']} descriptions say the employer sponsors work visas.")
     if fresh(f):
         out.append(f"Freshness: {fresh(f)}. Newer listings usually have fewer applicants, so they are worth "
                    "checking first.")
@@ -402,11 +397,25 @@ def write_body(topic, f, intro, today):
     if not topic["single_city"] and f["locations"]:
         loc, m = f["locations"][0]
         md.append(f"- Top location: **{loc}** ({m} roles).")
+    if f["median_pay_k"] and f["with_pay"] >= 5:
+        md.append(f"- Median pay (midpoint of stated ranges): **${f['median_pay_k']}K a year** "
+                  f"({f['with_pay']} listings with pay).")
+
+    if topic["salary"] and f["pay_p25_k"]:
+        md += ["", "## Pay at a glance", "",
+               f"Employers state pay on {f['with_pay']} of these roles. Midpoints of the stated ranges, "
+               "as yearly amounts (hourly rates x 2,080):", "",
+               "| | Yearly pay |", "|---|---|",
+               f"| 25th percentile | ${f['pay_p25_k']}K |", f"| Median | ${f['median_pay_k']}K |",
+               f"| 75th percentile | ${f['pay_p75_k']}K |"]
+        if f["median_pay_by_level_k"]:
+            md += ["", "| Level | Median pay | Listings |", "|---|---|---|"]
+            md += [f"| {cell(lvl)} | ${k}K | {m} |" for lvl, k, m in f["median_pay_by_level_k"]]
 
     if f["companies"] > 1:
         md += ["", "## Who is hiring", "", "| Company | Open roles | Share |", "|---|---|---|"]
         md += [f"| {cell(company_link(c))} | {m} | {pct(m, n)}% |" for c, m in f["top_companies"]]
-    heading = "Seniority mix" if topic["kind"] == "pm" else "Roles by team"
+    heading = "Seniority mix" if f["mix_label"] == "level" else "Roles by team"
     md += ["", f"## {heading}", "", f"| {f['mix_label'].title()} | Open roles | Share |", "|---|---|---|"]
     md += [f"| {cell(label)} | {m} | {pct(m, n)}% |" for label, m in f["mix"]]
     if not topic["single_city"]:
@@ -414,28 +423,27 @@ def write_body(topic, f, intro, today):
         md += [f"| {cell(loc)} | {m} |" for loc, m in f["locations"]]
     md += ["", "## What stands out", ""] + [f"- {o}" for o in observations(topic, f)]
 
-    md += ["", "## Latest openings", ""]
-    for j in sorted(topic["jobs"], key=lambda j: j.get("posted") or "", reverse=True)[:LIST_LIMIT]:
-        when = posted(j) if j["source"] != "greenhouse" else None
+    md += ["", "## Highest-paying openings" if topic["salary"] else "## Latest openings", ""]
+    order = (sorted(topic["jobs"], key=lambda j: -(annual_mid(j) or 0)) if topic["salary"] else
+             sorted(topic["jobs"], key=lambda j: j.get("posted") or "", reverse=True))
+    for j in order[:LIST_LIMIT]:
+        when = posted(j)
+        pay = jobdata.pay_text(j)
         md.append(f"- [{cell(j['title']).replace(']', ')').replace('[', '(')}]({j['url']}) at **{j['company']}**, "
-                  f"{j.get('location') or 'location not given'}" + (f" · {when.isoformat()}" if when else ""))
+                  f"{j.get('location') or 'location not given'}" + (f" · {pay}" if pay else "")
+                  + (f" · {when.isoformat()}" if when else ""))
     if n > LIST_LIMIT:
-        md += ["", f"Showing the {LIST_LIMIT} most recent of {n} roles."]
+        md += ["", f"Showing the {LIST_LIMIT} {'best-paid' if topic['salary'] else 'most recent'} of {n} roles."]
 
-    sources = ("LinkedIn, Naukri and job boards, collected daily by our tracker"
-               if topic["kind"] == "pm" else
-               "the companies' own Greenhouse, Lever and Ashby job boards (we read up to "
-               f"{sourcer.MAX_JOBS_PER_COMPANY} current listings per company, so counts for the largest "
-               "employers are lower bounds)")
     md += ["", "## About this data", "",
-           f"These numbers come from the listings on this board on {long_date(today)}: {sources}. "
-           "The same role posted on several sites is counted once. "
-           + ("Dates are when our tracker first saw a listing. " if topic["kind"] == "pm" else
-              "Posting dates come from Lever and Ashby; Greenhouse boards do not publish one, so those "
-              "listings show no date. ")
-           + "Listings close often, so check the employer's page before applying."]
+           f"These numbers come from the US listings on this board on {long_date(today)}, read from the "
+           "companies' own careers pages (Greenhouse, Lever, Ashby, Workday and company sites; we read up to "
+           f"{sourcer.MAX_JOBS_PER_COMPANY} current US listings per company, so counts for the largest "
+           "employers are lower bounds). The same role posted twice is counted once. Pay is only what "
+           "employers publish; we never estimate it. Greenhouse boards publish no posting date, so those "
+           "listings show none. Listings close often, so check the employer's page before applying."]
     links = topic["links"] + [("All hiring data posts", "/blog")]
-    if topic["kind"] == "ats" and not topic["company"]:
+    if not topic["company"]:
         links = [(f"{c} jobs", f"/companies/{COMPANY_KEYS[c.lower()]}")
                  for c, _ in f["top_companies"][:3] if c.lower() in COMPANY_KEYS] + links
     md += ["", "## Explore more", ""] + [f"- [{label}]({url})" for label, url in links]
@@ -457,9 +465,9 @@ def llm_intro(topic, f):
         "You write the opening of a job-market data post for a job board. Facts (JSON):\n"
         f"{json.dumps(f, ensure_ascii=False)}\n\n"
         f"Write 2 short paragraphs (90-150 words total) introducing '{topic['phrase']}' for job seekers: "
-        "what the numbers say about who is hiring, which levels or teams dominate, and one practical "
-        "takeaway. Rules: use only numbers that appear in the facts, write them as digits; do not invent "
-        "salaries, companies, trends or history; no headings, lists, markdown, links or emojis; plain, "
+        "what the numbers say about who is hiring in the US, which levels or teams dominate, pay where "
+        "given, and one practical takeaway. Rules: use only numbers that appear in the facts, write them as "
+        "digits; do not invent salaries, companies, trends or history; no headings, lists, markdown, links or emojis; plain, "
         "specific sentences, no hype words like 'exciting' or 'dynamic'.")
     models = list(dict.fromkeys([openrouter.DEFAULT_MODEL] + openrouter.DEFAULT_FREE_MODELS))
     for model in models:
@@ -482,22 +490,23 @@ def build_post(topic, today, use_llm=True):
     intro, model = llm_intro(topic, f) if use_llm else (None, None)
     intro = intro or template_intro(topic, f, today)
     n = f["open_roles"]
-    if topic["family"] == "pm-new-week":
+    if topic["family"] == "new-week":
         start = today - timedelta(days=6)
-        span = f"{start.day}" if start.month == today.month else long_date(start)
-        title = f"{n} New Product Manager Jobs in India This Week ({span} to {long_date(today)})"
-    elif topic["family"] == "ats-company":
-        title = f"{topic['company']} Is Hiring: {n} Open Roles by Team ({today:%B %Y})"
+        title = f"{topic['phrase'].replace('New ', f'{n} New ', 1)} ({start:%b} {start.day} to {today:%b} {today.day})"
+    elif topic["family"] == "company":
+        title = f"{topic['company']} Is Hiring in the US: {n} Open Roles by Team ({today:%B %Y})"
+    elif topic["salary"]:
+        title = f"{topic['phrase']}: Median ${f['median_pay_k']}K Across {n} Listings ({today:%B %Y})"
     else:
         title = f"{topic['phrase']}: {n} Openings ({today:%B %Y})"
-    mix = "seniority" if topic["kind"] == "pm" else "team"
+    mix = "pay, seniority" if topic["salary"] else "seniority" if f["mix_label"] == "level" else "team"
     source = f" from {f['companies']} companies" if f["companies"] > 1 else ""
     desc = (f"{n} open {topic['about']}{source} as of {long_date(today)}: who is hiring, "
             f"{mix} mix and direct links to apply.")
     if len(desc) > 160:
         desc = f"{n} open {topic['about']} as of {long_date(today)}, with direct links to apply."
     meta = {"title": title, "description": desc[:160], "date": today.isoformat(),
-            "updated": today.isoformat(), "category": "Hiring Data", "tags": topic["tags"],
+            "updated": today.isoformat(), "category": "US Hiring Data", "tags": topic["tags"],
             "topic": topic["key"], "jobs": n, "companies": f["companies"], "intro": model or "template"}
     return meta, write_body(topic, f, intro, today)
 

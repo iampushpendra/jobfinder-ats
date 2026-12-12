@@ -1,44 +1,40 @@
 {% extends "base.html" %}
 {% from "_job_card.html" import job_card %}
 
-{% block title %}{{ location }} Tech Jobs — Live Openings at Top Companies{% endblock %}
-{% block meta_description %}Find live tech jobs in {{ location }}. Sourced directly from company ATS boards at Stripe, OpenAI, Airbnb, and more. Apply directly — no dead listings.{% endblock %}
-{% block meta_keywords %}{{ location }} tech jobs, {{ location }} jobs, remote jobs, tech jobs {{ location }}, software engineer {{ location }}{% endblock %}
-{% block og_title %}{{ location }} Tech Jobs — Live Openings{% endblock %}
-{% block og_description %}Live tech job openings in {{ location }} at top companies. Sourced directly from official ATS boards.{% endblock %}
+{% if kind == 'remote' %}{% set heading = 'Remote Jobs in the US' %}{% set where = 'remote across the US' %}
+{% elif kind == 'state' %}{% set heading = 'Jobs in ' ~ location %}{% set where = 'in ' ~ location %}
+{% else %}{% set heading = location ~ ' Jobs' %}{% set where = 'in the ' ~ location ~ (' area' if 'area' not in location else '') %}{% endif %}
+
+{% block title %}{{ heading }}: {{ '{:,}'.format(total) }} Openings at Top Companies{% endblock %}
+{% block meta_description %}{{ '{:,}'.format(total) }} open jobs {{ where }} at Fortune 500 and top tech companies, straight from their careers pages, with salary ranges where the employer states them.{% endblock %}
+{% block meta_keywords %}{{ location }} jobs, jobs {{ where }}, tech jobs {{ location }}, software engineer {{ location }}, hiring {{ location }}{% endblock %}
+{% block og_title %}{{ heading }}{% endblock %}
+{% block og_description %}{{ '{:,}'.format(total) }} open jobs {{ where }} from company careers pages.{% endblock %}
 
 {% block content %}
 <article class="content-page">
     <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/">Home</a>
+        <a href="/">US jobs</a>
         <span aria-hidden="true">/</span>
         <span>{{ location }}</span>
     </nav>
 
-    <h1>{{ location }} Tech Jobs</h1>
-    <p class="lede">Live tech openings in <strong>{{ location }}</strong>. Every listing is pulled straight from the company's own ATS — Greenhouse, Lever, or Ashby. No aggregators, no ghost listings.</p>
+    <h1>{{ heading }}</h1>
+    <p class="lede">Open roles {{ where }} at Fortune 500 and top tech companies. Every listing comes from the employer's own careers page and links straight to it. Pay ranges and visa sponsorship are shown when the employer states them.</p>
 
-    {% if jobs %}
-    <section class="jobs-listing" aria-label="Job openings in {{ location }}">
-        <p class="results-count">{{ total }} open role{{ 's' if total > 1 else '' }}{% if total > jobs | length %} · showing the {{ jobs | length }} newest{% endif %}</p>
+    <section class="jobs-listing" aria-label="Job openings {{ where }}">
+        <p class="results-count">{{ '{:,}'.format(total) }} open role{{ 's' if total > 1 else '' }}{% if total > jobs | length %} · showing the {{ jobs | length }} newest · <a href="/?loc={{ location | urlencode }}">search all of them</a>{% endif %}</p>
         {% for job, v in cards %}{{ job_card(job, v) }}{% endfor %}
     </section>
-    {% else %}
-    <div class="empty">
-        <p class="empty-title">No roles found in {{ location }} right now.</p>
-        <p class="empty-hint">Try <a href="/locations/remote">remote jobs</a> or <a href="/">browse all locations</a>.</p>
-    </div>
-    {% endif %}
 
+    {% if others %}
     <section class="related-links">
-        <h2>Explore other locations</h2>
+        <h2>{{ 'Jobs in other states' if kind == 'state' else 'Jobs in other cities' }}</h2>
         <div class="link-group">
-            <a href="/locations/remote">Remote</a>
-            <a href="/locations/san-francisco">San Francisco</a>
-            <a href="/locations/new-york">New York</a>
-            <a href="/locations/seattle">Seattle</a>
-            <a href="/locations/london">London</a>
+            {% for slug, name in others %}<a href="/locations/{{ slug }}">{{ name }}</a>{% endfor %}
+            {% if loc_slug != 'remote' %}<a href="/locations/remote">Remote (US)</a>{% endif %}
         </div>
     </section>
+    {% endif %}
 </article>
 {% endblock %}

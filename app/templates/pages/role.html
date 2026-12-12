@@ -1,23 +1,23 @@
 {% extends "base.html" %}
 {% from "_job_card.html" import job_card %}
 
-{% block title %}{{ role }} Jobs at Top Tech Companies — Live Openings{% endblock %}
-{% block meta_description %}Find live {{ role }} jobs at top tech companies. Sourced directly from Greenhouse, Lever, and Ashby boards. Apply directly — no dead listings.{% endblock %}
+{% block title %}{{ role }} Jobs in the US: {{ '{:,}'.format(total) }} Openings at Top Companies{% endblock %}
+{% block meta_description %}{{ '{:,}'.format(total) }} open {{ role }} jobs in the United States at Fortune 500 and top tech companies, straight from their careers pages, with salary ranges where stated.{% endblock %}
 {% block meta_keywords %}{{ role }} jobs, {{ role }} openings, tech {{ role }} roles, software engineer jobs, product manager jobs{% endblock %}
-{% block og_title %}{{ role }} Jobs at Top Tech Companies{% endblock %}
-{% block og_description %}Live {{ role }} openings at Stripe, OpenAI, Airbnb, Cloudflare, and more. Sourced directly from official ATS boards.{% endblock %}
+{% block og_title %}{{ role }} Jobs in the US{% endblock %}
+{% block og_description %}{{ '{:,}'.format(total) }} open {{ role }} roles in the US from company careers pages.{% endblock %}
 
 
 {% block content %}
 <article class="content-page">
     <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/">Home</a>
+        <a href="/">US jobs</a>
         <span aria-hidden="true">/</span>
         <span>{{ role }}</span>
     </nav>
 
-    <h1>{{ role }} Jobs</h1>
-    <p class="lede">Live <strong>{{ role }}</strong> openings at top tech companies. Every listing is pulled directly from the company's official ATS board — no aggregators, no outdated postings.</p>
+    <h1>{{ role }} Jobs in the US</h1>
+    <p class="lede">Open <strong>{{ role }}</strong> roles in the United States at Fortune 500 and top tech companies. Every listing comes from the employer's own careers page, refreshed nightly.</p>
 
     {% if jobs %}
     <section class="jobs-listing" aria-label="{{ role }} job openings">

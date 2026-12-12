@@ -40,7 +40,7 @@
 
         <p>Palantir uses <strong>Lever</strong> as their ATS. Their board is at <code>jobs.lever.co/palantir</code> and is surprisingly comprehensive — everything from internships to senior staff roles across engineering, business development, and forward deployment.</p>
 
-        <p>We poll their Lever board directly. <a href="/companies/palantir">Browse live Palantir openings</a> with direct apply links.</p>
+        <p>We poll their Lever board directly. {% if live_company('palantir') %}<a href="/companies/palantir">Browse live Palantir openings</a>{% else %}Browse live Palantir openings{% endif %} with direct apply links.</p>
 
         <h2>The Palantir Interview</h2>
 
@@ -74,7 +74,7 @@
             <li>Shown evidence of being comfortable with ambiguity</li>
         </ul>
 
-        <p><a href="/companies/palantir" class="btn btn-solid">See live Palantir openings →</a></p>
+        <p>{% if live_company('palantir') %}<a href="/companies/palantir" class="btn btn-solid">See live Palantir openings →</a>{% else %}See live Palantir openings →{% endif %}</p>
     </section>
 </article>
 {% endblock %}

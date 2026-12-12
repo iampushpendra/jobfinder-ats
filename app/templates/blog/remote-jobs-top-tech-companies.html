@@ -34,16 +34,16 @@
                 <tr><th>Company</th><th>Remote Policy</th><th>Remote Volume</th></tr>
             </thead>
             <tbody>
-                <tr><td><a href="/companies/airbnb">Airbnb</a></td><td>Remote-first (anywhere)</td><td>High</td></tr>
-                <tr><td><a href="/companies/stripe">Stripe</a></td><td>Hybrid hubs + remote</td><td>Medium-High</td></tr>
-                <tr><td><a href="/companies/openai">OpenAI</a></td><td>SF + Remote</td><td>Medium</td></tr>
-                <tr><td><a href="/companies/datadog">Datadog</a></td><td>Hybrid + remote options</td><td>Medium</td></tr>
-                <tr><td><a href="/companies/cloudflare">Cloudflare</a></td><td>Remote-friendly</td><td>Medium</td></tr>
-                <tr><td><a href="/companies/gitlab">GitLab</a></td><td>Fully remote (original)</td><td>High</td></tr>
-                <tr><td><a href="/companies/coinbase">Coinbase</a></td><td>Remote-first</td><td>Medium</td></tr>
-                <tr><td><a href="/companies/spotify">Spotify</a></td><td>Work from anywhere</td><td>Medium</td></tr>
-                <tr><td><a href="/companies/reddit">Reddit</a></td><td>Remote-friendly</td><td>Low-Medium</td></tr>
-                <tr><td><a href="/companies/pinterest">Pinterest</a></td><td>Hybrid model</td><td>Low</td></tr>
+                <tr><td>{% if live_company('airbnb') %}<a href="/companies/airbnb">Airbnb</a>{% else %}Airbnb{% endif %}</td><td>Remote-first (anywhere)</td><td>High</td></tr>
+                <tr><td>{% if live_company('stripe') %}<a href="/companies/stripe">Stripe</a>{% else %}Stripe{% endif %}</td><td>Hybrid hubs + remote</td><td>Medium-High</td></tr>
+                <tr><td>{% if live_company('openai') %}<a href="/companies/openai">OpenAI</a>{% else %}OpenAI{% endif %}</td><td>SF + Remote</td><td>Medium</td></tr>
+                <tr><td>{% if live_company('datadog') %}<a href="/companies/datadog">Datadog</a>{% else %}Datadog{% endif %}</td><td>Hybrid + remote options</td><td>Medium</td></tr>
+                <tr><td>{% if live_company('cloudflare') %}<a href="/companies/cloudflare">Cloudflare</a>{% else %}Cloudflare{% endif %}</td><td>Remote-friendly</td><td>Medium</td></tr>
+                <tr><td>{% if live_company('gitlab') %}<a href="/companies/gitlab">GitLab</a>{% else %}GitLab{% endif %}</td><td>Fully remote (original)</td><td>High</td></tr>
+                <tr><td>{% if live_company('coinbase') %}<a href="/companies/coinbase">Coinbase</a>{% else %}Coinbase{% endif %}</td><td>Remote-first</td><td>Medium</td></tr>
+                <tr><td>{% if live_company('spotify') %}<a href="/companies/spotify">Spotify</a>{% else %}Spotify{% endif %}</td><td>Work from anywhere</td><td>Medium</td></tr>
+                <tr><td>{% if live_company('reddit') %}<a href="/companies/reddit">Reddit</a>{% else %}Reddit{% endif %}</td><td>Remote-friendly</td><td>Low-Medium</td></tr>
+                <tr><td>{% if live_company('pinterest') %}<a href="/companies/pinterest">Pinterest</a>{% else %}Pinterest{% endif %}</td><td>Hybrid model</td><td>Low</td></tr>
             </tbody>
         </table>
 

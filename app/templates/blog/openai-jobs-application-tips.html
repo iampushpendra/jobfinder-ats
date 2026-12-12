@@ -35,7 +35,7 @@
             <li>Remote and San Francisco roles dominate, but London and other hubs are growing</li>
         </ul>
 
-        <p>We poll OpenAI's Ashby board directly. You can <a href="/companies/openai">browse all live OpenAI openings</a> here without checking multiple sites.</p>
+        <p>We poll OpenAI's Ashby board directly. You can {% if live_company('openai') %}<a href="/companies/openai">browse all live OpenAI openings</a>{% else %}browse all live OpenAI openings{% endif %} here without checking multiple sites.</p>
 
         <h2>What OpenAI Looks For</h2>
 
@@ -63,7 +63,7 @@
         <h2>How to Make Your Application Competitive</h2>
 
         <ol>
-            <li><strong>Use the direct link.</strong> Apply through their Ashby board, not a third-party aggregator. We list <a href="/companies/openai">live OpenAI jobs</a> with direct apply links.</li>
+            <li><strong>Use the direct link.</strong> Apply through their Ashby board, not a third-party aggregator. We list {% if live_company('openai') %}<a href="/companies/openai">live OpenAI jobs</a>{% else %}live OpenAI jobs{% endif %} with direct apply links.</li>
             <li><strong>Reference specific work.</strong> In your cover letter or application, reference a specific OpenAI product, paper, or research direction and explain how your work connects.</li>
             <li><strong>Show, don't tell.</strong> Portfolio links, GitHub repos, and published work matter more than buzzwords on a resume.</li>
             <li><strong>Move fast.</strong> High-demand roles at OpenAI often close quickly. Set up alerts or check back weekly.</li>
@@ -92,7 +92,7 @@
             <li>Policy & Safety — growing team as regulatory landscape evolves</li>
         </ul>
 
-        <p><a href="/companies/openai" class="btn btn-solid">See live OpenAI openings →</a></p>
+        <p>{% if live_company('openai') %}<a href="/companies/openai" class="btn btn-solid">See live OpenAI openings →</a>{% else %}See live OpenAI openings →{% endif %}</p>
     </section>
 </article>
 {% endblock %}

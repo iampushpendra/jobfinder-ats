@@ -8,17 +8,23 @@ const KINDS = ['posted', 'updated', 'found'];
 const VERBS = { posted: 'Posted', updated: 'Updated', found: 'Found' };
 const LEVELS = [['intern', 'Intern / Entry'], ['mid', 'Mid level'], ['senior', 'Senior'],
     ['lead', 'Lead / Staff / Principal'], ['director', 'Director+']];
-const MODES = [['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On-site']];
+const MODES = [['remote', 'Remote (US)'], ['hybrid', 'Hybrid'], ['onsite', 'On-site']];
+const MODE_CODES = ['', 'remote', 'hybrid', 'onsite'];
+const VISA_CODES = ['', 'yes', 'no'];
+const VISA_LABELS = { yes: 'Sponsors visa', no: 'No visa sponsorship' };
+const PAY_UNITS = ['', 'YEAR', 'HOUR'];
+const PAY_STEPS = [50, 75, 100, 125, 150, 200];
+const HOURS_PER_YEAR = 2080;
 const WINDOWS = [1, 3, 7, 30];
 const VIEWS = ['new', 'saved', 'applied', 'hidden'];
 const SORTS = ['recent', 'relevance'];
 const MULTI_RE = /^\s*\d+\s+locations?\s*$/i;
 
 function norm(text) {
-    return String(text || '').toLowerCase().replace(/-/g, ' ').split(/\s+/).filter(Boolean).join(' ');
+    return String(text || '').toLowerCase().replace(/[-.,]/g, ' ').split(/\s+/).filter(Boolean).join(' ');
 }
 
-// The query itself plus its aliases ("bangalore" also finds Bengaluru).
+// The query itself plus its role aliases ("pm" also finds "product manag").
 function expand(query, groups) {
     const q = String(query || '').trim().toLowerCase();
     if (!q) return [];
@@ -29,17 +35,23 @@ function expand(query, groups) {
     return terms;
 }
 
-// Role/location page rules: function terms match the function or the title; location terms the location.
-function matches(job, fnTerms, locTerms) {
-    if (fnTerms.length) {
-        const f = (job.function || '').toLowerCase(), t = (job.title || '').toLowerCase();
-        if (!fnTerms.some(x => f.includes(x) || t.includes(x))) return false;
+// The "where" box: geo tags for a known place ("bay area" -> san-francisco, "tx" -> tx),
+// [] for plain text (matched against the location), null for the whole US.
+function whereTags(query, groups, usWide) {
+    const key = norm(query);
+    if (!key || (usWide || []).includes(key)) return null;
+    const tags = [];
+    for (const g of groups) if (g.keys.includes(key)) for (const t of g.geo) if (!tags.includes(t)) tags.push(t);
+    return tags;
+}
+function whereMatch(job, query, groups, usWide) {
+    const tags = whereTags(query, groups, usWide);
+    if (tags === null) return true;
+    if (tags.length) {
+        const mine = String(job.geo || '').split(/\s+/);
+        return tags.some(t => mine.includes(t));
     }
-    if (locTerms.length) {
-        const l = (job.location || '').toLowerCase();
-        if (!locTerms.some(x => l.includes(x))) return false;
-    }
-    return true;
+    return (job.location || '').toLowerCase().includes(String(query).trim().toLowerCase());
 }
 
 const compileLevels = rules => rules.map(([name, src]) => [name, new RegExp(src, 'i')]);
@@ -49,7 +61,8 @@ function level(title, rules) {
     return 'mid';
 }
 
-function workMode(title, location) {
+function workMode(title, location, workplace) {
+    if (workplace === 'remote' || workplace === 'hybrid' || workplace === 'onsite') return workplace;
     const text = `${location || ''} ${title || ''}`.toLowerCase();
     if (text.includes('hybrid')) return 'hybrid';
     if (/remote|work from home|wfh|anywhere|telecommute/.test(text)) return 'remote';
@@ -58,17 +71,20 @@ function workMode(title, location) {
     return 'onsite';
 }
 
-const numText = n => String(n);
-function expText(lo, hi) {
-    if (!lo) return '';
-    if (!hi || hi === lo) return `${numText(lo)}${hi ? '' : '+'} yrs`;
-    return `${numText(lo)}-${numText(hi)} yrs`;
+// enrich.salary_text(): "$120K–$160K a year", "$60–$75.50 an hour".
+function money(x, unit) {
+    const f = (v, d) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+    if (unit === 'HOUR') return `$${f(x, 2).replace('.00', '')}`;
+    if (x >= 1000) return `$${f(x / 1000, 1)}K`.replace('.0K', 'K');
+    return `$${f(x, 0)}`;
 }
-function lpaText(lo, hi) {
-    if (!lo) return '';
-    if (!hi || hi === lo) return `₹${numText(lo)} LPA`;
-    return `₹${numText(lo)}-${numText(hi)} LPA`;
+function payText(lo, hi, unit) {
+    if (!lo || !unit) return '';
+    const per = unit === 'HOUR' ? 'an hour' : 'a year';
+    if (!hi || hi === lo) return `${money(lo, unit)} ${per}`;
+    return `${money(lo, unit)}–${money(hi, unit)} ${per}`;
 }
+const annualMax = j => (j.pay_max ? j.pay_max * (j.pay_unit === 'HOUR' ? HOURS_PER_YEAR : 1) : 0);
 
 const ageDays = (ts, now) => Math.max(0, Math.floor((now - ts) / DAY));
 function dateLabel(kind, ts, now) {
@@ -111,17 +127,19 @@ const effectiveSort = crit => (String(crit.q || '').trim() ? (crit.sort || 'rele
 
 // The browser copy of jobdata.filter_rows(): jobs come newest first.
 function filterJobs(jobs, crit, now, ctx) {
-    const q = crit.q || '', co = norm(crit.co);
-    const locTerms = expand(crit.loc, ctx.locations);
+    const q = crit.q || '', co = norm(crit.co), loc = String(crit.loc || '').trim();
     const windowSecs = (Number(crit.posted) || 0) * DAY;
     const levels = new Set(crit.exp || []), modes = new Set(crit.mode || []);
+    const pay = (Number(crit.pay) || 0) * 1000;
     const out = jobs.filter(j => {
         if (windowSecs && now - j.posted > windowSecs) return false;
         if (crit.f500 && !j.fortune500) return false;
+        if (crit.visa && j.visa !== 'yes') return false;
+        if (pay && annualMax(j) < pay) return false;
         if (co && !norm(j.company).includes(co)) return false;
-        if (locTerms.length && !locTerms.some(t => (j.location || '').toLowerCase().includes(t))) return false;
+        if (loc && !whereMatch(j, loc, ctx.locations, ctx.usWide)) return false;
         if (levels.size && !levels.has(level(j.title, ctx.levels))) return false;
-        if (modes.size && !modes.has(workMode(j.title, j.location))) return false;
+        if (modes.size && !modes.has(j.mode)) return false;
         return keywordMatch(j, q, ctx.roles);
     });
     if (effectiveSort(crit) === 'relevance') {
@@ -131,12 +149,12 @@ function filterJobs(jobs, crit, now, ctx) {
     return out;
 }
 
-// ?q=&loc=&posted=7&exp=senior,lead&mode=remote&co=&f500=1&sort=&view= <-> criteria
+// ?q=&loc=&posted=7&exp=senior,lead&mode=remote&co=&f500=1&pay=100&visa=1&sort=&view= <-> criteria
 function parseQuery(search) {
     const p = new URLSearchParams(search || '');
     const list = (name, allowed) => (p.get(name) || '').split(',').filter(x => allowed.includes(x))
         .filter((x, i, a) => a.indexOf(x) === i);
-    const posted = Number(p.get('posted'));
+    const posted = Number(p.get('posted')), pay = Number(p.get('pay'));
     return {
         q: (p.get('q') || '').trim(),
         loc: (p.get('loc') || '').trim(),
@@ -145,6 +163,8 @@ function parseQuery(search) {
         mode: list('mode', MODES.map(m => m[0])),
         co: (p.get('co') || '').trim(),
         f500: p.get('f500') === '1',
+        pay: PAY_STEPS.includes(pay) ? pay : 0,
+        visa: p.get('visa') === '1',
         sort: SORTS.includes(p.get('sort')) ? p.get('sort') : '',
         view: VIEWS.includes(p.get('view')) ? p.get('view') : '',
     };
@@ -159,36 +179,42 @@ function buildQuery(crit) {
     if (crit.mode && crit.mode.length) p.set('mode', crit.mode.join(','));
     if (crit.co) p.set('co', crit.co);
     if (crit.f500) p.set('f500', '1');
+    if (crit.pay) p.set('pay', String(crit.pay));
+    if (crit.visa) p.set('visa', '1');
     if (crit.sort) p.set('sort', crit.sort);
     if (crit.view) p.set('view', crit.view);
     const s = p.toString().replace(/%2C/g, ',');
     return s ? `?${s}` : '';
 }
 
+// jobdata.decode(): shard v3 rows.
 function decodeShard(s) {
-    return s.j.map(r => ({
-        id: r[0], title: r[1], company: s.c[r[2]], location: s.l[r[3]], function: s.f[r[4]],
-        source: s.s[r[5]], url: s.u[r[6]] + r[7], fortune500: !!r[8],
-        posted: r[9], first_seen: r[10], kind: KINDS[r[11]], key: r[12],
-        exp_min: r.length > 13 ? r[13] : null, exp_max: r.length > 13 ? r[14] : null,
-        lpa_min: r.length > 13 ? r[15] : null, lpa_max: r.length > 13 ? r[16] : null,
-    }));
+    return s.j.map(r => {
+        const paid = r.length > 16;
+        return {
+            id: r[0], title: r[1], company: s.c[r[2]], location: s.l[r[3]], function: s.f[r[4]],
+            source: s.s[r[5]], url: s.u[r[6]] + r[7], fortune500: !!r[8],
+            posted: r[9], first_seen: r[10], kind: KINDS[r[11]], key: r[12],
+            geo: s.g[r[13]], mode: MODE_CODES[r[14]], visa: VISA_CODES[r[15]],
+            pay_min: paid ? r[16] : null, pay_max: paid ? r[17] : null, pay_unit: PAY_UNITS[paid ? r[18] : 0],
+        };
+    });
 }
 
 if (typeof module !== 'undefined') {
-    module.exports = { norm, expand, matches, compileLevels, level, workMode, expText, lpaText, dateLabel,
-        slugify, detailPath, keywordMatch, relevance, filterJobs, parseQuery, buildQuery, decodeShard };
+    module.exports = { norm, expand, whereTags, whereMatch, compileLevels, level, workMode, payText, annualMax,
+        dateLabel, slugify, detailPath, keywordMatch, relevance, filterJobs, parseQuery, buildQuery, decodeShard };
 }
 
 // ── Every page: dates, Save / Applied / Hide ─────────────────────────
 if (typeof document !== 'undefined') (function () {
     const $ = id => document.getElementById(id);
     const nowSecs = () => Math.floor(Date.now() / 1000);
-    const fmt = n => Number(n || 0).toLocaleString('en-IN');
+    const fmt = n => Number(n || 0).toLocaleString('en-US');
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (
         {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
     const host = url => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
-    const absDate = ts => new Date(ts * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    const absDate = ts => new Date(ts * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
     function relabel(root) {
         const now = nowSecs();
@@ -296,7 +322,7 @@ if (typeof document !== 'undefined') (function () {
     const feed = window.JOB_FEED;
     if (!feed) return;
     const list = $('jobsList'), more = $('loadMore'), wrap = $('loadMoreWrap');
-    const ctx = { roles: feed.roles, locations: feed.locations, levels: compileLevels(feed.levels) };
+    const ctx = { roles: feed.roles, locations: feed.locations, usWide: feed.usWide || [], levels: compileLevels(feed.levels) };
     const companyPages = feed.companyPages || {};
 
     let crit = parseQuery(location.search);
@@ -326,7 +352,7 @@ if (typeof document !== 'undefined') (function () {
 
     const personalActive = () => !!crit.view || me.hidden.size > 0;
     const filtered = () => !!(crit.q || crit.loc || crit.posted || crit.exp.length || crit.mode.length || crit.co
-        || crit.f500 || crit.view);
+        || crit.f500 || crit.pay || crit.visa || crit.view);
     const needsAll = () => effectiveSort(crit) === 'relevance';
 
     function keep(j) {
@@ -363,8 +389,8 @@ if (typeof document !== 'undefined') (function () {
     function card(job) {
         const now = nowSecs();
         const initial = (job.company || '?').trim().charAt(0).toUpperCase();
-        const mode = workMode(job.title, job.location), lvl = level(job.title, ctx.levels);
-        const exp = expText(job.exp_min, job.exp_max), pay = lpaText(job.lpa_min, job.lpa_max);
+        const mode = job.mode, lvl = level(job.title, ctx.levels);
+        const pay = payText(job.pay_min, job.pay_max, job.pay_unit);
         const detail = job.key ? detailPath(job.title, job.company, job.key) : '';
         const ck = companyPages[job.company];
         const company = ck ? `<a class="company-name" href="/companies/${esc(ck)}">${esc(job.company)}</a>`
@@ -383,8 +409,8 @@ if (typeof document !== 'undefined') (function () {
                 <span class="chip chip-loc">${esc(job.location)}</span>
                 ${mode === 'remote' || mode === 'hybrid' ? `<span class="chip chip-mode">${esc(MODES.find(m => m[0] === mode)[1])}</span>` : ''}
                 ${lvl !== 'mid' ? `<span class="chip">${esc(LEVELS.find(l => l[0] === lvl)[1])}</span>` : ''}
-                ${exp ? `<span class="chip chip-strong">${esc(exp)}</span>` : ''}
-                ${pay ? `<span class="chip chip-strong">${esc(pay)}</span>` : ''}
+                ${pay ? `<span class="chip chip-pay">${esc(pay)}</span>` : ''}
+                ${job.visa ? `<span class="chip chip-visa-${job.visa}">${esc(VISA_LABELS[job.visa])}</span>` : ''}
             </div>
             <div class="card-foot">
                 <span class="foot-meta">${job.posted ? `<time class="posted" data-ts="${job.posted}" data-kind="${job.kind}"
@@ -416,8 +442,8 @@ if (typeof document !== 'undefined') (function () {
                 'New jobs are added every night. Check back tomorrow.'],
         };
         const [title, hint] = views[crit.view] && !(crit.q || crit.loc || crit.posted || crit.exp.length
-            || crit.mode.length || crit.co || crit.f500) ? views[crit.view]
-            : ['No jobs match these filters.', 'Try a wider date range, fewer filters, or another city.'];
+            || crit.mode.length || crit.co || crit.f500 || crit.pay || crit.visa) ? views[crit.view]
+            : ['No jobs match these filters.', 'Try a wider date range, fewer filters, a lower salary, or another US city or state.'];
         return `<div class="empty"><p class="empty-title">${esc(title)}</p><p class="empty-hint">${esc(hint)}</p>
             ${filtered() ? '<button type="button" class="btn btn-ghost" data-clear>Clear filters</button>' : ''}</div>`;
     }
@@ -514,7 +540,7 @@ if (typeof document !== 'undefined') (function () {
 
     // ── Controls <-> criteria <-> URL ──
     const panelCount = () => (crit.posted ? 1 : 0) + crit.exp.length + crit.mode.length + (crit.co ? 1 : 0)
-        + (crit.f500 ? 1 : 0) + (crit.sort ? 1 : 0);
+        + (crit.f500 ? 1 : 0) + (crit.pay ? 1 : 0) + (crit.visa ? 1 : 0) + (crit.sort ? 1 : 0);
 
     function writeControls() {
         $('q').value = crit.q;
@@ -526,6 +552,8 @@ if (typeof document !== 'undefined') (function () {
         document.querySelectorAll('input[name="mode"]').forEach(i => { i.checked = crit.mode.includes(i.value); });
         $('co').value = crit.co;
         $('f500').checked = crit.f500;
+        $('pay').value = String(crit.pay || '');
+        $('visa').checked = crit.visa;
         document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === crit.view)));
         const n = panelCount();
         $('filterCount').textContent = String(n);
@@ -541,7 +569,8 @@ if (typeof document !== 'undefined') (function () {
         if (!q || sort === 'relevance') sort = '';  // relevance is the default with a keyword
         return Object.assign({}, crit, {
             q, loc: $('loc').value.trim(), posted: Number($('posted').value) || 0,
-            exp: checked('exp'), mode: checked('mode'), co: $('co').value.trim(), f500: $('f500').checked, sort,
+            exp: checked('exp'), mode: checked('mode'), co: $('co').value.trim(), f500: $('f500').checked,
+            pay: Number($('pay').value) || 0, visa: $('visa').checked, sort,
         });
     }
 
@@ -575,7 +604,7 @@ if (typeof document !== 'undefined') (function () {
         apply(readControls(), 'push');
         document.activeElement && document.activeElement.blur();  // close the phone keyboard
     });
-    ['posted', 'sort', 'f500'].forEach(id => $(id).addEventListener('change', () => apply(readControls(), 'push')));
+    ['posted', 'sort', 'f500', 'pay', 'visa'].forEach(id => $(id).addEventListener('change', () => apply(readControls(), 'push')));
     document.querySelectorAll('input[name="exp"], input[name="mode"]').forEach(i =>
         i.addEventListener('change', () => apply(readControls(), 'push')));
     $('companyChips').addEventListener('click', e => {

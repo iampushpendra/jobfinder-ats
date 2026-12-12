@@ -1,5 +1,49 @@
 # Changelog
 
+## 5.0.0 (2026-12-12)
+The site is now a US job board: only jobs located in the United States (including remote roles open to US
+candidates), with real job descriptions, pay and visa sponsorship.
+- **US only.** Every posting is classified at sync (`app/geo.py`) and only US jobs are stored. Structured data
+  wins where the board has it (Greenhouse offices, Lever `country`/`allLocations`, Ashby postal addresses,
+  Workday's US location facet, Amazon/Apple country fields); otherwise the location text (states, ZIPs,
+  ~1,000 US and foreign cities, provinces, ISO codes, "Paris, TX" vs "Paris, France", "Perth, WA" in
+  Australia). A job with any US location is kept. Plain "Remote" is kept only when the board is a US
+  employer (new `hq` field marks foreign ones) and nothing names another country. Why a job was kept is
+  stored in `country_source`; `SYNC_REPORT=<file>` writes every posting with its verdict.
+  Existing rows are re-checked once on the first 5.0 sync; non-US rows are deleted.
+- **Removed the jobfinder feed** (`data/jobfinder.json`, LinkedIn/Naukri/job-board rows, India city
+  aliases, experience/LPA fields), the India location pages (`/locations/bengaluru`, `london`, `dublin`,
+  `toronto` now 404) and the generated India blog posts (plus three posts whose job lists were mostly
+  outside the US). Hand-written posts stay.
+- **Job descriptions** on detail pages: Greenhouse (`content=true`), Lever, Ashby (`descriptionHtml`),
+  Amazon and Apple from their list APIs; Workday from the per-job endpoint, a few thousand a night
+  (`WORKDAY_DESC_PER_NIGHT`, default 3000, 4 at a time, Retry-After honoured, stops on a bot challenge,
+  descriptions kept across syncs). HTML is cleaned to an allowlist with the standard library
+  (`app/enrich.py`: p, br, lists, headings, bold/italic, http(s) links with `rel="nofollow noopener"`;
+  scripts, styles, iframes, event handlers and `javascript:` URLs removed), capped at ~20,000 characters on
+  a block boundary. The detail page shows "Job description", the source ("From <company>'s careers page"),
+  and Apply above and below. JSON-LD `description` is the cleaned HTML; the meta description its first
+  ~155 characters. Descriptions are never in the shards or on the home page.
+- **Pay**: from Greenhouse pay-transparency ranges, Ashby compensation, Lever `salaryRange`, else from the
+  description text ("$120,000 - $160,000 per year", "$45-$60/hour"; bonus, equity, 401(k), funding,
+  stipend and per-month amounts ignored). Shown on cards and detail pages ("$120K–$160K a year"),
+  `baseSalary` (USD, YEAR/HOUR) in JSON-LD, and a "Salary" filter ($50K+ … $200K+ a year; hourly × 2,080).
+- **Visa sponsorship** from the description: "Sponsors visa" / "No visa sponsorship" tags and a
+  "Sponsors visa" filter. Negations ("unable to sponsor", "without sponsorship now or in the future",
+  citizens only) mean no; questions on application forms, export licences and event sponsors are ignored.
+- **US filters**: the "where" box understands states (name or code), metros and aliases ("bay area", "sf",
+  "nyc", "dc", "dfw", "twin cities"…) through per-job geo tags; work mode uses the board's own
+  remote/hybrid/on-site field when it has one. New URL parameters `pay` and `visa`.
+- **Location pages** for 34 US metros, every state and Remote (US), built only when they have at least
+  `LOCATION_MIN_JOBS` (default 15) jobs; others are plain 404s and are not in the sitemap. Company pages
+  exist only for boards with US jobs.
+- Detail-page priority: newest US jobs with a description first, then other jobs with a usable location.
+- US copy and SEO: titles, meta descriptions, hero, about page, `en-US` dates and numbers, `og:locale`.
+- Daily blog topics are US: role × metro, tech jobs by metro, company roundups, remote (US) by team,
+  salary roundups by role and new this week by role (same quality rules: ≥5 jobs, dedupe, 30-day cooldown).
+- Shard format v3: geo tags table, work mode, visa and pay columns.
+- `nightly.sh` no longer waits for the jobfinder run.
+
 ## 4.0.0 (2026-12-12)
 Job search that holds up next to Indeed, LinkedIn Jobs, Naukri, iimjobs and Wellfound, built mobile-first.
 - Every card shows when the job was posted, relative to the visitor's own clock ("Posted 3d ago", absolute date

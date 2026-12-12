@@ -1,23 +1,23 @@
 {% extends "base.html" %}
 {% from "_job_card.html" import job_card %}
 
-{% block title %}{{ company.name }} Jobs — Live Openings & Direct Apply Links{% endblock %}
-{% block meta_description %}Browse live {{ company.name }} jobs sourced directly from their official ATS board. Engineering, product, design, and more. Apply directly — no dead listings.{% endblock %}
+{% block title %}{{ company.name }} Jobs in the US: {{ total }} Openings{% endblock %}
+{% block meta_description %}{{ total }} open {{ company.name }} jobs in the United States, straight from {{ company.name }}'s careers page, with pay ranges where stated. Engineering, product, design, sales and more.{% endblock %}
 {% block meta_keywords %}{{ company.name }} jobs, {{ company.name }} careers, {{ company.name }} openings, {{ company.name }} engineering jobs{% endblock %}
-{% block og_title %}{{ company.name }} Jobs — Live Openings{% endblock %}
-{% block og_description %}Live {{ company.name }} job openings sourced directly from their official ATS board.{% endblock %}
+{% block og_title %}{{ company.name }} Jobs in the US{% endblock %}
+{% block og_description %}{{ total }} open {{ company.name }} jobs in the United States, from the company's careers page.{% endblock %}
 
 
 {% block content %}
 <article class="content-page">
     <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/">Home</a>
+        <a href="/">US jobs</a>
         <span aria-hidden="true">/</span>
         <span>{{ company.name }}</span>
     </nav>
 
-    <h1>{{ company.name }} Jobs</h1>
-    <p class="lede">Live openings at <strong>{{ company.name }}</strong> sourced directly from their {{ company.ats }} board. Every link opens the official posting — apply in one click.</p>
+    <h1>{{ company.name }} Jobs in the US</h1>
+    <p class="lede">Open US roles at <strong>{{ company.name }}</strong>, read from its {{ ats_name }} every night. Every link opens the official posting.</p>
 
     {% if jobs %}
     <section class="jobs-listing" aria-label="{{ company.name }} job openings">
@@ -34,7 +34,7 @@
     <section class="related-links">
         <h2>Related searches</h2>
         <div class="link-group">
-            <a href="/locations/remote">Remote jobs</a>
+            <a href="/locations/remote">Remote US jobs</a>
             <a href="/roles/software-engineer">Software engineer jobs</a>
             <a href="/roles/product-manager">Product manager jobs</a>
             <a href="/">All companies</a>

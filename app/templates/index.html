@@ -1,31 +1,30 @@
 {% extends "base.html" %}
 {% from "_job_card.html" import job_card %}
 
-{% block title %}Fortune 500 Job Board — Live Tech Jobs from Greenhouse, Lever & Ashby{% endblock %}
-{% block meta_description %}Find live tech jobs at top companies. Every listing is sourced directly from Greenhouse, Lever, and Ashby ATS boards — no dead listings, no aggregators.{% endblock %}
-{% block meta_keywords %}tech jobs, software engineer jobs, product manager jobs, remote jobs, fortune 500 jobs, startup jobs, greenhouse jobs, lever jobs, ashby jobs{% endblock %}
-{% block og_title %}Fortune 500 Job Board — Live Tech Jobs{% endblock %}
-{% block og_description %}Find live tech jobs at top companies. Every listing is sourced directly from Greenhouse, Lever, and Ashby ATS boards.{% endblock %}
+{% block title %}US Jobs at Fortune 500 & Top Tech Companies, with Salaries | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}{{ '{:,}'.format(stats.total) }} open jobs in the United States at {{ stats.companies }} Fortune 500 and top tech companies, straight from their careers pages. Filter by city, state, salary, remote and visa sponsorship.{% endblock %}
+{% block og_title %}US Jobs at Fortune 500 & Top Tech Companies{% endblock %}
+{% block og_description %}{{ '{:,}'.format(stats.total) }} open US jobs from company careers pages, with salary ranges and visa sponsorship where stated.{% endblock %}
 
 {% block body_class %}home{% endblock %}
 
 {% block content %}
 <section class="hero">
-    <h1>Good roles, straight from the source.</h1>
-    <p class="lede">Sourced live from Greenhouse, Lever, Ashby and Workday boards and the Amazon, Apple, Microsoft and Netflix careers sites, plus product roles in India from LinkedIn, Naukri and job boards. Rebuilt every night, so closed roles drop off.</p>
+    <h1>US jobs at the companies you want, straight from the source.</h1>
+    <p class="lede">Every open role in the United States at {{ stats.companies }} Fortune 500 and top tech companies, read from their own careers pages (Greenhouse, Lever, Ashby, Workday, and the Amazon, Apple, Microsoft and Netflix sites). Salary ranges and visa sponsorship are shown when the employer states them. Rebuilt every night, so closed roles drop off.</p>
 
     <div class="stats-bar reveal">
         <div class="stat-cell">
-            <div class="stat-value" id="stat-total">{{ stats.total }}</div>
-            <div class="stat-label">Open roles</div>
+            <div class="stat-value" id="stat-total">{{ '{:,}'.format(stats.total) }}</div>
+            <div class="stat-label">Open US roles</div>
         </div>
         <div class="stat-cell">
             <div class="stat-value accent" id="stat-companies">{{ stats.companies }}</div>
             <div class="stat-label">Companies</div>
         </div>
         <div class="stat-cell">
-            <div class="stat-value" id="stat-f500">{{ stats.fortune500_jobs }}</div>
-            <div class="stat-label">Fortune 500 roles</div>
+            <div class="stat-value" id="stat-pay">{{ '{:,}'.format(stats.with_salary) }}</div>
+            <div class="stat-label">With salary range</div>
         </div>
         <div class="stat-cell">
             <div class="stat-value accent" id="fav-count">0</div>
@@ -49,7 +48,8 @@
                 <span class="sr-only">Where</span>
                 <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s6-5.5 6-10a6 6 0 1 0-12 0c0 4.5 6 10 6 10Z"/><circle cx="10" cy="8" r="2"/></svg>
                 <input id="loc" name="loc" class="input" type="search" autocomplete="off" enterkeyhint="search"
-                       placeholder="City or remote">
+                       list="placeList" placeholder="City, state or remote">
+                <datalist id="placeList">{% for p in places %}<option value="{{ p }}">{% endfor %}</datalist>
             </label>
         </div>
         <button class="btn btn-solid search-go" type="submit">Search</button>
@@ -97,9 +97,17 @@
                 {% for key, label in modes %}<label class="toggle"><input type="checkbox" name="mode" value="{{ key }}"><span>{{ label }}</span></label>{% endfor %}
             </div>
         </fieldset>
+        <label class="filter-group">
+            <span class="filter-label">Salary</span>
+            <select id="pay" class="input">
+                <option value="">Any salary</option>
+                {% for k in pay_steps %}<option value="{{ k }}">${{ k }}K+ a year</option>{% endfor %}
+            </select>
+        </label>
         <div class="filter-group">
             <span class="filter-label">Employer</span>
             <label class="check"><input type="checkbox" id="f500"> Fortune 500 only</label>
+            <label class="check"><input type="checkbox" id="visa"> Sponsors visa</label>
         </div>
     </div>
     <div class="sheet-foot">
@@ -137,44 +145,20 @@
 </div>
 
 <section class="browse-section browse-after" aria-label="Browse by category">
-    <p class="browse-eyebrow">Browse by</p>
+    <p class="browse-eyebrow">Browse US jobs by role</p>
     <div class="browse-grid">
-        <a class="browse-card" href="/roles/software-engineer">
-            <span class="browse-icon">💻</span>
-            <span class="browse-label">Software Engineer</span>
-        </a>
-        <a class="browse-card" href="/roles/product-manager">
-            <span class="browse-icon">📦</span>
-            <span class="browse-label">Product Manager</span>
-        </a>
-        <a class="browse-card" href="/roles/data-scientist">
-            <span class="browse-icon">📊</span>
-            <span class="browse-label">Data Scientist</span>
-        </a>
-        <a class="browse-card" href="/locations/remote">
-            <span class="browse-icon">🏠</span>
-            <span class="browse-label">Remote Jobs</span>
-        </a>
-        <a class="browse-card" href="/companies/stripe">
-            <span class="browse-icon">💳</span>
-            <span class="browse-label">Stripe</span>
-        </a>
-        <a class="browse-card" href="/companies/openai">
-            <span class="browse-icon">🤖</span>
-            <span class="browse-label">OpenAI</span>
-        </a>
-        <a class="browse-card" href="/companies/databricks">
-            <span class="browse-icon">⚡</span>
-            <span class="browse-label">Databricks</span>
-        </a>
-        <a class="browse-card" href="/companies/airbnb">
-            <span class="browse-icon">🏠</span>
-            <span class="browse-label">Airbnb</span>
-        </a>
-        <a class="browse-card" href="/blog">
-            <span class="browse-icon">✍️</span>
-            <span class="browse-label">Job Search Tips</span>
-        </a>
+        {% for slug, name in roles %}<a class="browse-card" href="/roles/{{ slug }}"><span class="browse-label">{{ name }} jobs</span></a>{% endfor %}
+    </div>
+    {% if place_links %}
+    <p class="browse-eyebrow">By city and state</p>
+    <div class="browse-grid">
+        {% for slug, name in place_links %}<a class="browse-card" href="/locations/{{ slug }}"><span class="browse-label">{{ name }}</span></a>{% endfor %}
+    </div>
+    {% endif %}
+    <p class="browse-eyebrow">By company</p>
+    <div class="browse-grid">
+        {% for key, name in company_links %}<a class="browse-card" href="/companies/{{ key }}"><span class="browse-label">{{ name }}</span></a>{% endfor %}
+        <a class="browse-card" href="/blog"><span class="browse-label">US hiring data</span></a>
     </div>
 </section>
 {% endblock %}

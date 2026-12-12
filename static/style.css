@@ -1506,3 +1506,18 @@ a.company-name:hover { color: var(--ink); text-decoration: underline; text-under
     .detail-actions .btn-lg { flex-basis: 100%; justify-content: center; }
     .detail-actions .btn-ghost { flex: 1; justify-content: center; min-height: 42px; }
 }
+
+/* ── US edition: pay, visa, job descriptions ─────────────────── */
+.chip-pay { color: var(--ink); font-weight: 600; border-color: var(--line-strong); }
+.chip-visa-yes { color: var(--success); border-color: color-mix(in srgb, var(--success) 30%, var(--line)); }
+.chip-visa-no { color: var(--ink-3); }
+.source-line { color: var(--ink-3); font-size: var(--text-sm); margin-bottom: 1rem; }
+.desc-body { color: var(--ink-2); line-height: 1.65; overflow-wrap: anywhere; }
+.desc-body p, .desc-body ul, .desc-body ol { margin: 0 0 0.9rem; }
+.desc-body ul, .desc-body ol { padding-left: 1.4rem; }
+.desc-body li { margin: 0.25rem 0; }
+.desc-body h3, .desc-body h4 { color: var(--ink); margin: 1.4rem 0 0.5rem; font-size: var(--text-base); font-weight: 650; }
+.desc-body a { color: var(--ink); text-decoration: underline; }
+.detail-actions-end { margin-top: 1.5rem; }
+.muted { color: var(--ink-3); font-weight: 400; }
+.browse-section .browse-eyebrow + .browse-grid { margin-bottom: 1.5rem; }

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
-{% block title %}Live Data — Jobs Sourced from Greenhouse, Lever & Ashby{% endblock %}
-{% block meta_description %}Real-time job sourcing dashboard. See how many jobs we pull from each company ATS board — Greenhouse, Lever, and Ashby — updated live.{% endblock %}
+{% block title %}Live Data — US Jobs by Company and Source{% endblock %}
+{% block meta_description %}How many US jobs we read from each company's careers page (Greenhouse, Lever, Ashby, Workday and company sites), refreshed nightly.{% endblock %}
 {% block og_title %}Live Data — Job Sourcing Dashboard{% endblock %}
 {% block og_description %}Real-time counts of jobs sourced directly from company ATS boards.{% endblock %}
 
@@ -9,14 +9,14 @@
 <article class="content-page">
     <div class="dashboard-hero">
         <h1>Live Sourcing Dashboard</h1>
-        <p class="lede">Every job on this board comes from a real company ATS. No scraping. No stale data. Here's exactly what we're tracking right now.</p>
+        <p class="lede">Every job on this board is a US opening read from the company's own careers page. Here's what we hold right now.</p>
     </div>
 
     {# ── Top Metrics ──────────────────────────────────────────── #}
     <div class="metric-grid reveal">
         <div class="metric-card">
             <div class="metric-number">{{ stats.total }}</div>
-            <div class="metric-label">Total Jobs</div>
+            <div class="metric-label">US Jobs</div>
         </div>
         <div class="metric-card">
             <div class="metric-number accent">{{ stats.fortune500_jobs }}</div>
@@ -84,12 +84,12 @@
         </div>
         <div class="chart-row">
             <span class="chart-name">Sync method</span>
-            <span style="color:var(--ink-2); font-size:0.875rem;">Direct API polling (Greenhouse, Lever, Ashby)</span>
+            <span style="color:var(--ink-2); font-size:0.875rem;">Public job-board APIs (Greenhouse, Lever, Ashby, Workday, company sites); US postings only</span>
             <span></span>
         </div>
         <div class="chart-row">
             <span class="chart-name">Update cadence</span>
-            <span style="color:var(--ink-2); font-size:0.875rem;">Real-time on refresh; background sync every 6 hours</span>
+            <span style="color:var(--ink-2); font-size:0.875rem;">Rebuilt every night</span>
             <span></span>
         </div>
     </section>

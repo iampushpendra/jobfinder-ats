@@ -1,4 +1,4 @@
-"""Flask app for the Fortune 500 job board, backed by the local job store.
+"""Flask app for the US job board, backed by the local job store.
 
 Production is a static build of this app (scripts/build_static.py) on Cloudflare
 Pages; `./start.sh` runs it locally against whatever jobs.db holds.
@@ -12,9 +12,11 @@ from functools import lru_cache
 from flask import Flask, abort, jsonify, render_template, request, Response
 
 from . import blog, jobdata, sourcer
-from .jobdata import LOCATION_SLUGS, LOCATION_TERMS, ROLE_SLUGS, ROLE_TERMS
+from .jobdata import LOCATION_SLUGS, ROLE_SLUGS, ROLE_TERMS
 
 POSTS_PER_PAGE = 20
+ATS_NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday",
+             "amazon": "careers site", "apple": "careers site", "microsoft": "careers site", "netflix": "careers site"}
 PAGE_LIST_LIMIT = 200     # server-rendered company/role/location/weekly lists
 WEEKLY_PAGES = 4          # weekly digests built: this week and the three before
 
@@ -124,6 +126,12 @@ def weekly_dates(today=None):
     return [(monday - timedelta(weeks=i)).isoformat() for i in range(WEEKLY_PAGES)]
 
 
+def live_company_keys():
+    """Company pages worth building: boards with at least one US job right now."""
+    live = {row["company"] for row in sourcer.counts()["by_company"] if row["jobs"]}
+    return [key for key, cfg in sourcer.COMPANIES.items() if cfg["name"] in live]
+
+
 def site_paths(today=None):
     """Every page of the site with its lastmod (or None). The sitemap and the static build use this."""
     posts = all_posts()
@@ -131,9 +139,9 @@ def site_paths(today=None):
              ("/blog", posts[0]["updated"] if posts else None)]
     paths += [(f"/blog/page/{n}", None) for n in range(2, blog_pages(posts) + 1)]
     paths += [(f"/blog/{p['slug']}", p["updated"]) for p in posts]
-    paths += [(f"/companies/{key}", None) for key in sourcer.COMPANIES]
+    paths += [(f"/companies/{key}", None) for key in live_company_keys()]
     paths += [(f"/roles/{slug}", None) for slug in ROLE_SLUGS]
-    paths += [(f"/locations/{slug}", None) for slug in LOCATION_SLUGS]
+    paths += [(f"/locations/{slug}", None) for slug in jobdata.location_pages()]
     paths += [(f"/weekly/{d}", None) for d in weekly_dates(today)]
     return paths
 
@@ -154,9 +162,14 @@ def create_app(test_config=None):
             stats_cache[stamp] = sourcer.counts()
         return stats_cache[stamp]
 
+    def live_company(key):
+        """True when /companies/<key> exists: the board has US jobs right now."""
+        cfg = sourcer.COMPANIES.get(key)
+        return bool(cfg) and any(row["company"] == cfg["name"] and row["jobs"] for row in stats()["by_company"])
+
     @app.context_processor
     def seo_context():
-        return {"site_url": site_url(), "asset_v": asset_version}
+        return {"site_url": site_url(), "asset_v": asset_version, "live_company": live_company}
 
     def with_views(jobs, now=None):
         """[(job, display fields)] for the job card macro."""
@@ -167,13 +180,21 @@ def create_app(test_config=None):
     @app.route("/")
     def index():
         s = stats()
+        live_names = {row["company"] for row in s["by_company"] if row["jobs"]}
         feed = dict(jobdata.manifest(), version=(s["last_sync"] or "0").replace(":", "").replace("+", ""),
                     pageSize=jobdata.HOME_PAGE_SIZE,
-                    roles=jobdata.ROLE_GROUPS, locations=jobdata.LOCATION_GROUPS,
+                    roles=jobdata.ROLE_GROUPS, locations=jobdata.LOCATION_GROUPS, usWide=sorted(jobdata.US_WIDE),
                     levels=jobdata.LEVEL_RULES, topCompanies=jobdata.top_companies(counts=s),
-                    companyPages=jobdata.company_keys(), newHist=jobdata.new_histogram())
+                    companyPages={c: k for c, k in jobdata.company_keys().items() if c in live_names},
+                    newHist=jobdata.new_histogram())
+        pages = jobdata.location_pages()
+        places = [LOCATION_SLUGS[slug][0] for slug in pages][:60]
+        keys = jobdata.company_keys()
+        company_links = [(keys[c], c) for c in jobdata.top_companies(counts=s, limit=16) if c in keys]
         return render_template("index.html", stats=s, feed=feed, levels=jobdata.LEVELS, modes=jobdata.MODES,
-                               windows=jobdata.POSTED_WINDOWS,
+                               windows=jobdata.POSTED_WINDOWS, pay_steps=jobdata.PAY_STEPS, places=places,
+                               place_links=[(slug, LOCATION_SLUGS[slug][0]) for slug in pages[:16]],
+                               company_links=company_links, roles=list(ROLE_SLUGS.items()),
                                cards=with_views(sourcer.search_jobs(limit=jobdata.HOME_PAGE_SIZE)))
 
     @app.route("/jobs/<slug>")
@@ -186,9 +207,10 @@ def create_app(test_config=None):
         v = jobdata.view(job, now, index["paths"])
         # Byte-stable night to night unless the job changes: no sync time, no build date, no
         # relative dates, no lists of other jobs (wrangler then uploads only new/changed pages).
-        ld = jobdata.job_posting_ld(job, v, site_url())
-        return render_template("pages/job.html", job=job, v=v, ld=ld,
-                               description=jobdata.description(job, v),
+        desc = sourcer.description(job["id"])
+        ld = jobdata.job_posting_ld(job, v, site_url(), desc)
+        return render_template("pages/job.html", job=job, v=v, ld=ld, desc=desc,
+                               summary=jobdata.summary(job, v), meta=jobdata.meta_description(job, v, desc),
                                role_slug=job.get("_role"), role_name=ROLE_SLUGS.get(job.get("_role")))
 
     @app.route("/data/jobs-<int:n>.json")
@@ -210,6 +232,8 @@ def create_app(test_config=None):
         per_company = {row["company"]: row["jobs"] for row in s["by_company"]}
         companies_data = []
         for key, cfg in sourcer.COMPANIES.items():
+            if not per_company.get(cfg["name"]):
+                continue  # boards with no US jobs right now are not shown
             companies_data.append({
                 "key": key,
                 "name": cfg["name"],
@@ -232,12 +256,15 @@ def create_app(test_config=None):
         cfg = sourcer.COMPANIES.get(company_key)
         if not cfg:
             abort(404)
+        total = sourcer.count_jobs(company=cfg["name"])
+        if not total:
+            abort(404)  # no US jobs: no page (a real 404, not an empty page)
         jobs = sourcer.search_jobs(company=cfg["name"], limit=PAGE_LIST_LIMIT)
         return render_template("pages/company.html",
                                company=cfg,
                                company_key=company_key,
-                               jobs=jobs, cards=with_views(jobs),
-                               total=sourcer.count_jobs(company=cfg["name"]),
+                               jobs=jobs, cards=with_views(jobs), total=total,
+                               ats_name=ATS_NAMES.get(cfg["ats"], "careers site"),
                                stats=stats())
 
     @app.route("/roles/<role_slug>")
@@ -256,16 +283,20 @@ def create_app(test_config=None):
 
     @app.route("/locations/<loc_slug>")
     def location_page(loc_slug):
-        location = LOCATION_SLUGS.get(loc_slug)
-        if not location:
+        if loc_slug not in LOCATION_SLUGS:
             abort(404)
-        terms = LOCATION_TERMS.get(loc_slug, [location])
-        jobs = sourcer.search_jobs(location=terms, limit=PAGE_LIST_LIMIT)
+        location, tag = LOCATION_SLUGS[loc_slug]
+        total = sourcer.count_jobs(geo_tag=tag)
+        if total < jobdata.LOCATION_MIN_JOBS:
+            abort(404)
+        jobs = sourcer.search_jobs(geo_tag=tag, limit=PAGE_LIST_LIMIT)
+        pages = jobdata.location_pages()
+        kind = "remote" if tag == "remote" else "state" if len(tag) == 2 else "metro"
+        others = [(s, LOCATION_SLUGS[s][0]) for s in pages if s != loc_slug and
+                  (len(LOCATION_SLUGS[s][1]) == 2) == (kind == "state")][:12]
         return render_template("pages/location.html",
-                               location=location,
-                               loc_slug=loc_slug,
-                               jobs=jobs, cards=with_views(jobs),
-                               total=sourcer.count_jobs(location=terms),
+                               location=location, loc_slug=loc_slug, kind=kind,
+                               jobs=jobs, cards=with_views(jobs), total=total, others=others,
                                stats=stats())
 
     # ── Blog ─────────────────────────────────────────────────────────
@@ -353,10 +384,10 @@ def create_app(test_config=None):
                          f"<description>{escape(p.get('description') or '')}</description></item>")
         xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" '
                'xmlns:atom="http://www.w3.org/2005/Atom"><channel>'
-               f"<title>Fortune 500 Job Board: hiring data</title><link>{base}/blog</link>"
+               f"<title>Fortune 500 Job Board: US hiring data</title><link>{base}/blog</link>"
                f'<atom:link href="{base}/feed.xml" rel="self" type="application/rss+xml"/>'
-               "<description>Daily posts on who is hiring, built from live job listings.</description>"
-               "<language>en</language>" + "".join(items) + "</channel></rss>\n")
+               "<description>Daily posts on who is hiring in the US, built from live job listings.</description>"
+               "<language>en-us</language>" + "".join(items) + "</channel></rss>\n")
         return Response(xml, mimetype="application/rss+xml")
 
     def job_entries():

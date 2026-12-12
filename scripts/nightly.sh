@@ -1,13 +1,15 @@
 #!/bin/zsh
 # Nightly rebuild of the static site: one sync -> blog posts -> static build -> Cloudflare (Worker with static assets, wrangler.jsonc).
-# launchd runs it at 22:30 (scripts/com.pushpendra.jobfinder-nightly.plist), after jobfinder
-# publishes data/jobfinder.json at 22:00. Safe to run by hand; output also goes to logs/nightly.log.
+# launchd runs it at 22:30 (scripts/com.pushpendra.jobfinder-nightly.plist). Safe to run by hand;
+# output also goes to logs/nightly.log. The site lists US jobs only; the sync also fetches up to
+# WORKDAY_DESC_PER_NIGHT Workday job descriptions (default 3000), so it runs longer than it used to.
 #
 # ~/.config/jobfinder-ats/env (chmod 600, never committed), all optional:
 #   CLOUDFLARE_API_TOKEN=...   CLOUDFLARE_ACCOUNT_ID=...   (else wrangler's own `wrangler login`)
 #   CF_PAGES_PROJECT=fortune500-jobs    SITE_URL=https://jobs.example.com (custom domain)
 #   OPENROUTER_API_KEY=...     BLOG_DAILY_TARGET=10        NIGHTLY_MIN_JOBS=1000
 #   JOBS_DB=~/.local/share/jobfinder-ats/jobs.db           NIGHTLY_NO_DEPLOY=1 (build only)
+#   WORKDAY_DESC_PER_NIGHT=3000  WORKDAY_DESC_WORKERS=4     SYNC_REPORT=logs/sync-report.jsonl
 set -eu
 setopt pipefail
 export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
@@ -36,13 +38,7 @@ if [ ! -x .venv/bin/python ]; then
 fi
 .venv/bin/pip install -q -r requirements.txt
 
-# Let jobfinder's 22:00 run finish first (it commits in this same checkout). Give up after an hour.
-for _ in {1..60}; do
-    pgrep -f "projects/jobfinder/run.sh" >/dev/null || break
-    sleep 60
-done
-
-# Pick up merged code and jobfinder's data push; never fatal (daily_blog refuses to push if behind).
+# Pick up merged code; never fatal (daily_blog refuses to push if behind).
 git pull --ff-only --quiet origin master || echo "warning: git pull --ff-only failed; building from local checkout"
 
 echo "--- sync into $DB"

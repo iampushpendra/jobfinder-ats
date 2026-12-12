@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-US">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>{% block title %}Fortune 500 Job Board{% endblock %}</title>
-    <meta name="description" content="{% block meta_description %}Live roles sourced from the job boards of Fortune 500 and top tech companies. Apply directly — no aggregators, no dead listings.{% endblock %}">
-    <meta name="keywords" content="{% block meta_keywords %}tech jobs, software engineer jobs, product manager jobs, remote jobs, fortune 500 jobs, startup jobs, greenhouse jobs, lever jobs, ashby jobs{% endblock %}">
+    <meta name="description" content="{% block meta_description %}US jobs at Fortune 500 and top tech companies, straight from their own careers pages, with salary ranges and visa sponsorship where the employer states them.{% endblock %}">
+    <meta name="keywords" content="{% block meta_keywords %}US jobs, jobs in the United States, tech jobs, software engineer jobs, product manager jobs, remote jobs USA, fortune 500 jobs, jobs with salary, visa sponsorship jobs{% endblock %}">
     <meta property="og:title" content="{% block og_title %}Fortune 500 Job Board{% endblock %}">
-    <meta property="og:description" content="{% block og_description %}Live roles sourced from the job boards of Fortune 500 and top tech companies.{% endblock %}">
+    <meta property="og:description" content="{% block og_description %}US jobs at Fortune 500 and top tech companies, straight from their careers pages.{% endblock %}">
+    <meta property="og:locale" content="en_US">
     <meta property="og:type" content="{% block og_type %}{{ 'article' if article else 'website' }}{% endblock %}">
     <meta property="og:url" content="{{ self.canonical() }}">
     <meta property="og:site_name" content="Fortune 500 Job Board">
@@ -23,7 +24,7 @@
         "@type": "WebSite",
         "name": "Fortune 500 Job Board",
         "url": "{{ site_url }}/",
-        "description": "Live roles sourced from the job boards of Fortune 500 and top tech companies."
+        "description": "US jobs at Fortune 500 and top tech companies, sourced from their own careers pages."
     }
     </script>
     {% if article %}
@@ -74,7 +75,7 @@
                 <a href="/robots.txt">robots.txt</a>
                 <a href="/sitemap.xml">Sitemap</a>
             </div>
-            <span class="footer-source">Sources: Greenhouse · Lever · Ashby · Workday · company careers sites</span>
+            <span class="footer-source">US jobs only · Sources: Greenhouse · Lever · Ashby · Workday · company careers sites</span>
             {% block footer_sync %}<span>Last synced <span id="lastSync">{{ stats.last_sync or 'never' }}</span> · rebuilt nightly</span>{% endblock %}
         </div>
     </footer>

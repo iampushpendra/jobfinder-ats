@@ -1,4 +1,4 @@
-"""Source jobs from public job-board APIs into SQLite.
+"""Source US jobs from public job-board APIs into SQLite.
 
 Run standalone to refresh the local job store:
 
@@ -8,11 +8,23 @@ Sources: Greenhouse, Lever and Ashby board APIs, Workday's public CXS search
 endpoint, and the public careers-site search APIs of Amazon, Apple, Microsoft
 and Netflix. Meta (robots.txt forbids automated collection) and Google (no
 public JSON API; results pages are disallowed in robots.txt) are not sourced.
+
+Only US jobs are stored. Each posting is classified at sync (app/geo.py) from
+the board's structured location data where it has any (Greenhouse offices,
+Lever country/allLocations, Ashby postal addresses, a Workday "United States"
+location facet, the big-tech sites' US search filters), then from the location
+text. `country_source` records why a row was kept. Descriptions are sanitized
+(app/enrich.py) and pay ranges and visa sponsorship read from structured fields
+and the description. Workday list results carry no description: those are
+fetched per job, a capped number per night (WORKDAY_DESC_PER_NIGHT), and kept
+across syncs.
 """
 import fcntl
 import json
 import os
+import re
 import sqlite3
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
@@ -20,23 +32,26 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-# Per-company cap. Greenhouse/Lever/Ashby return everything in one request, so
-# this only trims; paged sources (Workday, Amazon, Apple, Microsoft, Netflix)
-# stop paging once they reach it.
+from . import enrich, geo
+
+# Per-company cap on stored (US) jobs. Paged sources (Workday, Amazon, Apple,
+# Microsoft, Netflix) stop paging once they reach it.
 MAX_JOBS_PER_COMPANY = int(os.environ.get("MAX_JOBS_PER_COMPANY", "500"))
 SYNC_WORKERS = int(os.environ.get("SYNC_WORKERS", "8"))  # boards fetched at once
+WORKDAY_DESC_PER_NIGHT = int(os.environ.get("WORKDAY_DESC_PER_NIGHT", "3000"))
+WORKDAY_DESC_WORKERS = int(os.environ.get("WORKDAY_DESC_WORKERS", "4"))
+WORKDAY_DESC_RETRY_DAYS = 7   # a posting whose detail fetch failed is retried after this long
 TIMEOUT = 20
 PAGE_DELAY = 0.2  # seconds between pages of one board; cfg["page_delay"] overrides
-USER_AGENT = "jobfinder-ats/3.0 (+https://github.com/iampushpendra/jobfinder-ats)"
+USER_AGENT = "jobfinder-ats/5.0 (+https://github.com/iampushpendra/jobfinder-ats)"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DB = os.path.join(ROOT, "jobs.db")
-# Daily export from the jobfinder project (LinkedIn, Naukri, job boards), committed here.
-EXTERNAL_JSON = os.path.join(ROOT, "data", "jobfinder.json")
 
-# Boards verified to answer publicly (2026-12-12). fortune500 marks companies
-# on Fortune's US 500 list (2025 edition); subsidiaries and non-US-listed
-# companies are not marked.
+# Boards verified to answer publicly. fortune500 marks companies on Fortune's US
+# 500 list (2025 edition); subsidiaries and non-US-listed companies are not
+# marked. "hq" is set for employers headquartered outside the US: a bare
+# "Remote" there is not assumed to mean the US.
 COMPANIES = {
     # ── Greenhouse ─────────────────────────────────────────────────
     "airbnb": {"name": "Airbnb", "ats": "greenhouse", "slug": "airbnb", "fortune500": True},
@@ -60,7 +75,7 @@ COMPANIES = {
     "anduril": {"name": "Anduril", "ats": "greenhouse", "slug": "andurilindustries"},
     "carvana": {"name": "Carvana", "ats": "greenhouse", "slug": "carvana", "fortune500": True},
     "anthropic": {"name": "Anthropic", "ats": "greenhouse", "slug": "anthropic"},
-    "coupang": {"name": "Coupang", "ats": "greenhouse", "slug": "coupang", "fortune500": True},
+    "coupang": {"name": "Coupang", "ats": "greenhouse", "slug": "coupang", "fortune500": True, "hq": "KR"},
     "doordash": {"name": "DoorDash", "ats": "greenhouse", "slug": "doordashusa", "fortune500": True},
     "oscar": {"name": "Oscar Health", "ats": "greenhouse", "slug": "oscar", "fortune500": True},
     "lucid": {"name": "Lucid Motors", "ats": "greenhouse", "slug": "lucidmotors"},
@@ -81,14 +96,14 @@ COMPANIES = {
     "robinhood": {"name": "Robinhood", "ats": "greenhouse", "slug": "robinhood"},
     "fivetran": {"name": "Fivetran", "ats": "greenhouse", "slug": "fivetran"},
     "scaleai": {"name": "Scale AI", "ats": "greenhouse", "slug": "scaleai"},
-    "intercom": {"name": "Intercom", "ats": "greenhouse", "slug": "intercom"},
-    "imc": {"name": "IMC Trading", "ats": "greenhouse", "slug": "imc"},
+    "intercom": {"name": "Intercom", "ats": "greenhouse", "slug": "intercom", "hq": "IE"},
+    "imc": {"name": "IMC Trading", "ats": "greenhouse", "slug": "imc", "hq": "NL"},
     "klaviyo": {"name": "Klaviyo", "ats": "greenhouse", "slug": "klaviyo"},
     "asana": {"name": "Asana", "ats": "greenhouse", "slug": "asana"},
     "nuro": {"name": "Nuro", "ats": "greenhouse", "slug": "nuro"},
     "zoominfo": {"name": "ZoomInfo", "ats": "greenhouse", "slug": "zoominfo"},
     "gusto": {"name": "Gusto", "ats": "greenhouse", "slug": "gusto"},
-    "jfrog": {"name": "JFrog", "ats": "greenhouse", "slug": "jfrog"},
+    "jfrog": {"name": "JFrog", "ats": "greenhouse", "slug": "jfrog", "hq": "IL"},
     "smartsheet": {"name": "Smartsheet", "ats": "greenhouse", "slug": "smartsheet"},
     "chime": {"name": "Chime", "ats": "greenhouse", "slug": "chime"},
     "motional": {"name": "Motional", "ats": "greenhouse", "slug": "motional"},
@@ -129,14 +144,14 @@ COMPANIES = {
     "offerup": {"name": "OfferUp", "ats": "greenhouse", "slug": "offerup"},
     "netlify": {"name": "Netlify", "ats": "greenhouse", "slug": "netlify"},
     "planetscale": {"name": "PlanetScale", "ats": "greenhouse", "slug": "planetscale"},
-    "stabilityai": {"name": "Stability AI", "ats": "greenhouse", "slug": "stabilityai"},
+    "stabilityai": {"name": "Stability AI", "ats": "greenhouse", "slug": "stabilityai", "hq": "GB"},
     "coreweave": {"name": "CoreWeave", "ats": "greenhouse", "slug": "coreweave"},
     "qualtrics": {"name": "Qualtrics", "ats": "greenhouse", "slug": "qualtrics"},
     "riotgames": {"name": "Riot Games", "ats": "greenhouse", "slug": "riotgames"},
     "scopely": {"name": "Scopely", "ats": "greenhouse", "slug": "scopely"},
     "thetradedesk": {"name": "The Trade Desk", "ats": "greenhouse", "slug": "thetradedesk"},
     "drw": {"name": "DRW", "ats": "greenhouse", "slug": "drweng"},
-    "optiver": {"name": "Optiver", "ats": "greenhouse", "slug": "optiverus"},
+    "optiver": {"name": "Optiver", "ats": "greenhouse", "slug": "optiverus", "hq": "NL"},
     "box": {"name": "Box", "ats": "greenhouse", "slug": "boxinc"},
     "fanduel": {"name": "FanDuel", "ats": "greenhouse", "slug": "fanduel"},
     "glean": {"name": "Glean", "ats": "greenhouse", "slug": "gleanwork"},
@@ -147,22 +162,22 @@ COMPANIES = {
     "gong": {"name": "Gong", "ats": "greenhouse", "slug": "gongio"},
     "zocdoc": {"name": "Zocdoc", "ats": "greenhouse", "slug": "zocdoc"},
     "neo4j": {"name": "Neo4j", "ats": "greenhouse", "slug": "neo4j"},
-    "contentful": {"name": "Contentful", "ats": "greenhouse", "slug": "contentful"},
+    "contentful": {"name": "Contentful", "ats": "greenhouse", "slug": "contentful", "hq": "DE"},
     "ziprecruiter": {"name": "ZipRecruiter", "ats": "greenhouse", "slug": "ziprecruiter"},
     "axios": {"name": "Axios", "ats": "greenhouse", "slug": "axios"},
     "chargepoint": {"name": "ChargePoint", "ats": "greenhouse", "slug": "chargepoint"},
     "singlestore": {"name": "SingleStore", "ats": "greenhouse", "slug": "singlestore"},
     "bitwarden": {"name": "Bitwarden", "ats": "greenhouse", "slug": "bitwarden"},
     "everlane": {"name": "Everlane", "ats": "greenhouse", "slug": "everlane"},
-    "dataiku": {"name": "Dataiku", "ats": "greenhouse", "slug": "dataiku"},
+    "dataiku": {"name": "Dataiku", "ats": "greenhouse", "slug": "dataiku", "hq": "FR"},
     "gofundme": {"name": "GoFundMe", "ats": "greenhouse", "slug": "gofundme"},
     "omadahealth": {"name": "Omada Health", "ats": "greenhouse", "slug": "omadahealth"},
-    "algolia": {"name": "Algolia", "ats": "greenhouse", "slug": "algolia"},
+    "algolia": {"name": "Algolia", "ats": "greenhouse", "slug": "algolia", "hq": "FR"},
     "prizepicks": {"name": "PrizePicks", "ats": "greenhouse", "slug": "prizepicks"},
     "voxmedia": {"name": "Vox Media", "ats": "greenhouse", "slug": "voxmedia"},
     "yugabyte": {"name": "Yugabyte", "ats": "greenhouse", "slug": "yugabyte"},
     "godaddy": {"name": "GoDaddy", "ats": "greenhouse", "slug": "godaddy"},
-    "typeform": {"name": "Typeform", "ats": "greenhouse", "slug": "typeform"},
+    "typeform": {"name": "Typeform", "ats": "greenhouse", "slug": "typeform", "hq": "ES"},
     "buzzfeed": {"name": "BuzzFeed", "ats": "greenhouse", "slug": "buzzfeed"},
     "kickstarter": {"name": "Kickstarter", "ats": "greenhouse", "slug": "kickstarter"},
     # ── Workday (CXS: https://{slug}.wd{wd}.myworkdayjobs.com/wday/cxs/{slug}/{site}/jobs) ──
@@ -243,12 +258,12 @@ COMPANIES = {
     "micron": {"name": "Micron", "ats": "workday", "slug": "micron", "wd": 1, "site": "External", "fortune500": True},
     "cisco": {"name": "Cisco", "ats": "workday", "slug": "cisco", "wd": 5, "site": "Cisco_Careers", "fortune500": True},
     "redhat": {"name": "Red Hat", "ats": "workday", "slug": "redhat", "wd": 5, "site": "jobs"},
-    "sony": {"name": "Sony", "ats": "workday", "slug": "sonyglobal", "wd": 1, "site": "SonyGlobalCareers"},
+    "sony": {"name": "Sony", "ats": "workday", "slug": "sonyglobal", "wd": 1, "site": "SonyGlobalCareers", "hq": "JP"},
     "warnerbrosdiscovery": {"name": "Warner Bros. Discovery", "ats": "workday", "slug": "warnerbros", "wd": 5, "site": "global", "fortune500": True},
     "zoom": {"name": "Zoom", "ats": "workday", "slug": "zoom", "wd": 5, "site": "Zoom"},
     # ── Lever ──────────────────────────────────────────────────────
     "palantir": {"name": "Palantir", "ats": "lever", "slug": "palantir"},
-    "spotify": {"name": "Spotify", "ats": "lever", "slug": "spotify"},
+    "spotify": {"name": "Spotify", "ats": "lever", "slug": "spotify", "hq": "SE"},
     # ── Ashby ──────────────────────────────────────────────────────
     "openai": {"name": "OpenAI", "ats": "ashby", "slug": "openai"},
     "ramp": {"name": "Ramp", "ats": "ashby", "slug": "ramp"},
@@ -275,17 +290,27 @@ CREATE TABLE IF NOT EXISTS jobs (
     posted TEXT,
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL,
-    date_kind TEXT,
-    exp_min INTEGER,
-    exp_max INTEGER,
-    lpa_min REAL,
-    lpa_max REAL
+    date_kind TEXT
 );
 CREATE INDEX IF NOT EXISTS jobs_company ON jobs(company);
 CREATE INDEX IF NOT EXISTS jobs_company_nocase ON jobs(company COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS jobs_posted ON jobs(posted);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
+# Columns added after the first schema (ALTER TABLE on old stores).
+COLUMNS = (
+    ("posted", "TEXT"), ("date_kind", "TEXT"),
+    ("country_source", "TEXT"),     # why the row counts as a US job (geo.classify reason)
+    ("geo", "TEXT"),                # " ca san-francisco remote ": state codes, metro slugs (geo.tags)
+    ("workplace", "TEXT"),          # remote / hybrid / onsite from the board's structured data
+    ("description", "TEXT"),        # sanitized HTML (enrich.sanitize)
+    ("salary_min", "REAL"), ("salary_max", "REAL"), ("salary_unit", "TEXT"), ("salary_source", "TEXT"),
+    ("visa", "TEXT"),               # yes / no / NULL (enrich.sponsorship)
+    ("alt_location", "TEXT"),       # Workday detail locations when the list says "3 Locations"
+    ("desc_checked", "TEXT"),       # last Workday detail attempt
+)
+LOC = "COALESCE(alt_location, location)"
+_MULTI_RE = re.compile(r"^\s*\d+\s+locations?\s*$", re.I)
 
 
 def db_path() -> str:
@@ -298,8 +323,7 @@ def _connect(path: str) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
     have = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
-    for col, kind in (("posted", "TEXT"), ("date_kind", "TEXT"), ("exp_min", "INTEGER"),
-                      ("exp_max", "INTEGER"), ("lpa_min", "REAL"), ("lpa_max", "REAL")):
+    for col, kind in COLUMNS:
         if col not in have:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} {kind}")
     return conn
@@ -321,6 +345,8 @@ def _norm_iso(value):
 
 
 def _job(row, cfg, source):
+    """A fetched posting. Besides the stored fields it carries what classification needs:
+    loc_texts (office / secondary location names), countries (structured), search_us."""
     return {
         "id": str(row.get("id")),
         "company": cfg["name"],
@@ -331,9 +357,16 @@ def _job(row, cfg, source):
         "source": source,
         "fortune500": 1 if cfg.get("fortune500") else 0,
         "posted": _norm_iso(row.get("posted")),
-        # What `posted` means: "posted" (publish date), "updated" (last edit, Greenhouse
-        # boards that do not send first_published) or "found" (first seen by a scraper).
+        # What `posted` means: "posted" (publish date) or "updated" (last edit, Greenhouse
+        # boards that do not send first_published).
         "date_kind": row.get("date_kind") or "posted",
+        "loc_texts": [t for t in row.get("loc_texts") or [] if t],
+        "countries": [c for c in row.get("countries") or [] if c],
+        "search_us": bool(row.get("search_us")),
+        "raw_description": row.get("description"),
+        "escaped": bool(row.get("escaped")),
+        "salary": row.get("salary"),
+        "workplace": row.get("workplace"),
     }
 
 
@@ -350,11 +383,19 @@ def _request(method, url, **kw):
             if resp.status_code != 429 and resp.status_code < 500 or attempt == 2:
                 resp.raise_for_status()
                 return resp.json()
+            if _challenged(resp):  # bot protection: never retry, never work around it
+                resp.raise_for_status()
             retry_after = resp.headers.get("Retry-After", "")
             if retry_after.isdigit():
                 time.sleep(min(int(retry_after), 30))
                 continue
         time.sleep(5 * (attempt + 1))
+
+
+def _challenged(resp):
+    """True when a CDN answered with a bot challenge instead of the API."""
+    return bool(resp.headers.get("cf-mitigated")) or (
+        resp.status_code in (403, 429) and "text/html" in (resp.headers.get("Content-Type") or ""))
 
 
 def _paged(fetch_page, page_size, cfg):
@@ -373,24 +414,44 @@ def _paged(fetch_page, page_size, cfg):
 
 
 def fetch_greenhouse(cfg):
-    data = _request("GET", f"https://boards-api.greenhouse.io/v1/boards/{cfg['slug']}/jobs")
-    return [_job({
-        "id": j.get("id"),
-        "title": j.get("title") or "",
-        "location": (j.get("location") or {}).get("name"),
-        "function": ", ".join(d.get("name", "") for d in j.get("departments") or []),
-        "url": j.get("absolute_url"),
-        # first_published is the original posting date; updated_at changes on every edit.
-        "posted": j.get("first_published") or j.get("updated_at"),
-        "date_kind": "posted" if j.get("first_published") else "updated",
-    }, cfg, "greenhouse") for j in data.get("jobs", [])[:MAX_JOBS_PER_COMPANY]]
+    data = _request("GET", f"https://boards-api.greenhouse.io/v1/boards/{cfg['slug']}/jobs",
+                    params={"content": "true", "pay_transparency": "true"})
+    jobs = []
+    for j in data.get("jobs", []):
+        offices = j.get("offices") or []
+        jobs.append(_job({
+            "id": j.get("id"),
+            "title": j.get("title") or "",
+            "location": (j.get("location") or {}).get("name"),
+            "function": ", ".join(d.get("name", "") for d in j.get("departments") or []),
+            "url": j.get("absolute_url"),
+            # first_published is the original posting date; updated_at changes on every edit.
+            "posted": j.get("first_published") or j.get("updated_at"),
+            "date_kind": "posted" if j.get("first_published") else "updated",
+            # Office names ("US", "Remote - Canada") and their own location field (a place or an ISO code).
+            "loc_texts": [o.get("name") for o in offices] + [
+                o.get("location") for o in offices if o.get("location") and len(o["location"]) > 3],
+            "countries": [o["location"] for o in offices if o.get("location") and len(o["location"]) == 2],
+            "description": j.get("content"),
+            "escaped": True,
+            "salary": enrich.salary_from_greenhouse(j.get("pay_input_ranges")),
+        }, cfg, "greenhouse"))
+    return jobs
+
+
+def _lever_html(j):
+    html = j.get("description") or ""
+    for block in j.get("lists") or []:
+        html += f"<h3>{block.get('text') or ''}</h3><ul>{block.get('content') or ''}</ul>"
+    return html + (j.get("additional") or "")
 
 
 def fetch_lever(cfg):
-    data = _request("GET", f"https://api.lever.co/v0/postings/{cfg['slug']}")
+    data = _request("GET", f"https://api.lever.co/v0/postings/{cfg['slug']}", params={"mode": "json"})
     jobs = []
-    for j in data[:MAX_JOBS_PER_COMPANY]:
+    for j in data:
         categories = j.get("categories") or {}
+        workplace = (j.get("workplaceType") or "").lower().replace("-", "")
         jobs.append(_job({
             "id": j.get("id"),
             "title": j.get("text") or j.get("title"),
@@ -398,21 +459,40 @@ def fetch_lever(cfg):
             "function": categories.get("team") or categories.get("department"),
             "url": j.get("hostedUrl"),
             "posted": j.get("createdAt"),
+            "loc_texts": categories.get("allLocations") or [],
+            "countries": [j.get("country")],
+            "description": _lever_html(j),
+            "salary": enrich.salary_from_lever(j.get("salaryRange")),
+            "workplace": workplace if workplace in ("remote", "hybrid", "onsite") else None,
         }, cfg, "lever"))
     return jobs
 
 
 def fetch_ashby(cfg):
-    data = _request("GET", f"https://api.ashbyhq.com/posting-api/job-board/{cfg['slug']}")
-    listed = [j for j in data.get("jobs", []) if j.get("isListed", True)]
-    return [_job({
-        "id": j.get("id"),
-        "title": j.get("title"),
-        "location": j.get("location"),
-        "function": j.get("department"),
-        "url": j.get("jobUrl"),
-        "posted": j.get("publishedAt"),
-    }, cfg, "ashby") for j in listed[:MAX_JOBS_PER_COMPANY]]
+    data = _request("GET", f"https://api.ashbyhq.com/posting-api/job-board/{cfg['slug']}",
+                    params={"includeCompensation": "true"})
+    jobs = []
+    for j in data.get("jobs", []):
+        if not j.get("isListed", True):
+            continue
+        secondary = j.get("secondaryLocations") or []
+        addresses = [j.get("address")] + [s.get("address") for s in secondary]
+        workplace = {"remote": "remote", "hybrid": "hybrid", "onsite": "onsite"}.get(
+            (j.get("workplaceType") or "").lower().replace("-", ""))
+        jobs.append(_job({
+            "id": j.get("id"),
+            "title": j.get("title"),
+            "location": j.get("location"),
+            "function": j.get("department"),
+            "url": j.get("jobUrl"),
+            "posted": j.get("publishedAt"),
+            "loc_texts": [s.get("location") for s in secondary],
+            "countries": [((a or {}).get("postalAddress") or {}).get("addressCountry") for a in addresses],
+            "description": j.get("descriptionHtml"),
+            "salary": enrich.salary_from_ashby(j.get("compensation")),
+            "workplace": workplace or ("remote" if j.get("isRemote") and not j.get("workplaceType") else None),
+        }, cfg, "ashby"))
+    return jobs
 
 
 def _workday_posted(text, now=None):
@@ -431,23 +511,67 @@ def _workday_posted(text, now=None):
     return (now - timedelta(days=days)).replace(microsecond=0).isoformat()
 
 
+_US_NAMES = {"united states", "united states of america", "usa", "us", "u.s.", "u.s.a."}
+
+
+def _workday_us_facet(facets):
+    """(facetParameter, id) of a location facet value that means the United States, or None."""
+    def walk(group, param):
+        for v in group.get("values") or []:
+            if "values" in v:
+                found = walk(v, v.get("facetParameter") or param)
+                if found:
+                    return found
+            elif (v.get("descriptor") or "").strip().lower() in _US_NAMES and v.get("id"):
+                return param, v["id"]
+        return None
+
+    for f in facets or []:
+        param = f.get("facetParameter") or ""
+        if "loc" in param.lower() or "country" in param.lower():
+            found = walk(f, param)
+            if found and found[0]:
+                return found
+    return None
+
+
+def workday_host(cfg):
+    return f"https://{cfg['slug']}.wd{cfg['wd']}.myworkdayjobs.com"
+
+
 def fetch_workday(cfg):
-    host = f"https://{cfg['slug']}.wd{cfg['wd']}.myworkdayjobs.com"
+    host = workday_host(cfg)
     api = f"{host}/wday/cxs/{cfg['slug']}/{cfg['site']}/jobs"
-    first_total = []
+    state = {"total": None, "facets": {}}
 
     def page(offset):
-        data = _request("POST", api, json={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": ""})
-        if not first_total:  # some tenants only report the total on the first page
-            first_total.append(data.get("total") or None)
-        return data.get("jobPostings") or [], first_total[0]
+        data = _request("POST", api, json={"appliedFacets": state["facets"], "limit": 20, "offset": offset,
+                                           "searchText": ""})
+        if state["total"] is None:  # some tenants only report the total on the first page
+            state["total"] = data.get("total") or 0
+        return data.get("jobPostings") or [], state["total"] or None
 
+    # Ask for US postings only when the tenant has a "United States" location facet, so the
+    # per-company cap is spent on US jobs and multi-location rows ("3 Locations") are known to be US.
+    first = _request("POST", api, json={"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": ""})
+    us = _workday_us_facet(first.get("facets"))
+    if us:
+        state["facets"] = {us[0]: [us[1]]}
+        time.sleep(cfg.get("page_delay", PAGE_DELAY))
+        rows = _paged(page, 20, cfg)
+    else:
+        state["total"] = first.get("total") or 0
+        rest = _paged(lambda off: page(off) if off else (first.get("jobPostings") or [], state["total"] or None),
+                      20, cfg)
+        rows = rest
     jobs = []
-    for j in _paged(page, 20, cfg):
+    for j in rows:
         path = j.get("externalPath") or ""
         if not path:
             continue
         req = (j.get("bulletFields") or [path])[0]
+        # The path names the primary location too: /job/US-CA-Santa-Clara/...
+        where = path.split("/")[2].replace("-", " ") if path.count("/") >= 3 else ""
         jobs.append(_job({
             "id": f"wd-{cfg['slug']}-{req}",
             "title": j.get("title"),
@@ -455,8 +579,18 @@ def fetch_workday(cfg):
             "function": "",
             "url": f"{host}/en-US/{cfg['site']}{path}",
             "posted": _workday_posted(j.get("postedOn")),
+            "loc_texts": [where] if where and _MULTI_RE.match(j.get("locationsText") or "") else [],
+            "search_us": bool(us),
         }, cfg, "workday"))
     return jobs
+
+
+def _amazon_html(j):
+    def block(title, body):
+        return f"<h3>{title}</h3><p>{body}</p>" if body else ""
+    return ((f"<p>{j['description']}</p>" if j.get("description") else "")
+            + block("Basic qualifications", j.get("basic_qualifications"))
+            + block("Preferred qualifications", j.get("preferred_qualifications")))
 
 
 def fetch_amazon(cfg):
@@ -478,6 +612,9 @@ def fetch_amazon(cfg):
             "function": j.get("job_category"),
             "url": "https://www.amazon.jobs" + j["job_path"] if j.get("job_path") else None,
             "posted": posted,
+            "countries": [j.get("country_code")],
+            "search_us": True,
+            "description": _amazon_html(j),
         }, cfg, "amazon"))
     return jobs
 
@@ -495,6 +632,7 @@ def fetch_apple(cfg):
     jobs = []
     for j in _paged(page, 20, cfg):
         loc = (j.get("locations") or [{}])[0]
+        summary = j.get("jobSummary") or ""
         jobs.append(_job({
             "id": f"apple-{j.get('id')}",
             "title": j.get("postingTitle"),
@@ -502,6 +640,9 @@ def fetch_apple(cfg):
             "function": (j.get("team") or {}).get("teamName"),
             "url": f"https://jobs.apple.com/en-us/details/{j.get('positionId')}/{j.get('transformedPostingTitle') or ''}",
             "posted": j.get("postDateInGMT"),
+            "search_us": True,
+            # The search API sends the posting's summary section, not the whole posting.
+            "description": "".join(f"<p>{p}</p>" for p in summary.split("\n") if p.strip()) or None,
         }, cfg, "apple"))
     return jobs
 
@@ -522,6 +663,7 @@ def fetch_microsoft(cfg):
         "function": j.get("department"),
         "url": base + (j.get("positionUrl") or f"/careers/job/{j.get('id')}"),
         "posted": (j.get("postedTs") or 0) * 1000 or None,
+        "description": j.get("jobDescription") or j.get("job_description"),
     }, cfg, "microsoft") for j in _paged(page, 10, cfg)]
 
 
@@ -538,6 +680,7 @@ def fetch_netflix(cfg):
         "function": j.get("department"),
         "url": j.get("canonicalPositionUrl"),
         "posted": (j.get("t_create") or 0) * 1000 or None,
+        "description": j.get("job_description"),
     }, cfg, "netflix") for j in _paged(page, 10, cfg)]
 
 
@@ -546,7 +689,6 @@ FETCHERS = {
     "workday": fetch_workday, "amazon": fetch_amazon, "apple": fetch_apple,
     "microsoft": fetch_microsoft, "netflix": fetch_netflix,
 }
-# Sources written by sync(); everything else in the jobs table comes from the jobfinder export.
 ATS_SOURCES = tuple(FETCHERS)
 
 
@@ -564,8 +706,36 @@ def board_url(cfg) -> str:
     }.get(cfg.get("ats"), "#")
 
 
-def fetch_company(key: str, cfg: dict):
-    """Fetch one board. Returns None on failure so the caller keeps its old rows."""
+# ── Classification and enrichment ───────────────────────────────────
+
+def finish(job, cfg):
+    """Classify one fetched posting; for a US job fill the stored fields. Returns (keep, reason)."""
+    keep, reason = geo.classify([job.get("location") or ""] + job.get("loc_texts", []), job.get("countries", ()),
+                                search_us=job.get("search_us"), us_employer=not cfg.get("hq"))
+    if not keep:
+        return False, reason
+    desc = enrich.sanitize(job.pop("raw_description", None), unescape=job.pop("escaped", False))
+    job["description"] = desc or None
+    text = enrich.to_text(desc) if desc else ""
+    pay, source = job.pop("salary", None), "structured"
+    if not pay and text:
+        pay, source = enrich.salary_from_text(text), "description"
+    job["salary_min"], job["salary_max"], job["salary_unit"] = pay if pay else (None, None, None)
+    job["salary_source"] = source if pay else None
+    job["visa"] = enrich.sponsorship(text) if text else None
+    job["country_source"] = reason
+    us_texts = [job.get("location") or ""] + [t for t in job.get("loc_texts", []) if geo.part_is_us(t) == "us"]
+    job["geo"] = " " + " ".join(sorted(set().union(*(geo.tags(t) for t in us_texts)))) + " "
+    for k in ("loc_texts", "countries", "search_us"):
+        job.pop(k, None)
+    return True, reason
+
+
+def fetch_company(key: str, cfg: dict, report=None):
+    """Fetch one board: its US jobs, newest first, capped. None on failure (the caller keeps old rows).
+
+    report, when given, collects (company, id, location, reason, kept) for every posting seen.
+    """
     fetch = FETCHERS.get(cfg.get("ats", ""))
     if not fetch:
         print(f"Unsupported ATS for {key}: {cfg.get('ats')}")
@@ -585,32 +755,69 @@ def fetch_company(key: str, cfg: dict):
         j.setdefault("date_kind", "posted")
         if j["title"] and j["url"]:
             unique.setdefault(j["id"], j)
-    return list(unique.values())
+    kept = []
+    for j in unique.values():
+        keep, reason = finish(j, cfg)
+        if report is not None:
+            report.append((cfg["name"], j["source"], j["id"], j["title"], j["location"], reason, keep))
+        if keep:
+            kept.append(j)
+    kept.sort(key=lambda j: j.get("posted") or "", reverse=True)
+    return kept[:MAX_JOBS_PER_COMPANY]
 
 
-def _protected_sources():
-    """Sources owned by the ATS sync; load_external must not delete these rows."""
-    return tuple(FETCHERS)
+STORED = ("id", "company", "title", "location", "function", "url", "source", "fortune500", "posted",
+          "date_kind", "country_source", "geo", "workplace", "description", "salary_min", "salary_max",
+          "salary_unit", "salary_source", "visa")
 
 
 def _save_company(conn, cfg, jobs, now):
-    conn.executemany("""
-        INSERT INTO jobs (id, company, title, location, function, url, source, fortune500, posted, date_kind,
-                          first_seen, last_seen)
-        VALUES (:id, :company, :title, :location, :function, :url, :source, :fortune500, :posted, :date_kind,
-                :now, :now)
+    rows = [{**{k: j.get(k) for k in STORED}, "now": now} for j in jobs]
+    conn.executemany(f"""
+        INSERT INTO jobs ({", ".join(STORED)}, first_seen, last_seen)
+        VALUES ({", ".join(":" + k for k in STORED)}, :now, :now)
         ON CONFLICT(id) DO UPDATE SET
             company = excluded.company, title = excluded.title, location = excluded.location,
             function = excluded.function, url = excluded.url, source = excluded.source,
             fortune500 = excluded.fortune500, posted = excluded.posted, date_kind = excluded.date_kind,
+            country_source = excluded.country_source, workplace = excluded.workplace,
+            -- Workday lists carry no description: keep the one fetched from the detail endpoint.
+            description = COALESCE(excluded.description, jobs.description),
+            salary_source = CASE WHEN excluded.salary_min IS NOT NULL THEN excluded.salary_source ELSE jobs.salary_source END,
+            salary_unit = CASE WHEN excluded.salary_min IS NOT NULL THEN excluded.salary_unit ELSE jobs.salary_unit END,
+            salary_max = CASE WHEN excluded.salary_min IS NOT NULL THEN excluded.salary_max ELSE jobs.salary_max END,
+            salary_min = COALESCE(excluded.salary_min, jobs.salary_min),
+            visa = CASE WHEN excluded.description IS NOT NULL THEN excluded.visa ELSE jobs.visa END,
+            alt_location = CASE WHEN excluded.location = jobs.location THEN jobs.alt_location END,
+            geo = CASE WHEN excluded.location = jobs.location AND jobs.alt_location IS NOT NULL
+                       THEN jobs.geo ELSE excluded.geo END,
             last_seen = excluded.last_seen
-    """, [dict(j, now=now) for j in jobs])
-    # Postings gone from the board are no longer listed.
+    """, rows)
+    # Postings gone from the board (or no longer in the US) are no longer listed.
     conn.execute("CREATE TEMP TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY)")
     conn.execute("DELETE FROM seen")
     conn.executemany("INSERT OR IGNORE INTO seen (id) VALUES (?)", [(j["id"],) for j in jobs])
     conn.execute("DELETE FROM jobs WHERE company = ? AND source = ? AND id NOT IN (SELECT id FROM seen)",
                  (cfg["name"], cfg["ats"]))
+
+
+def _migrate(conn):
+    """Bring a store from before the US-only pivot in line: drop rows from sources we no longer
+    load (the jobfinder export) and classify old rows from their location text."""
+    marks = ",".join("?" * len(FETCHERS))
+    conn.execute(f"DELETE FROM jobs WHERE source NOT IN ({marks})", tuple(FETCHERS))
+    hq = {c["name"]: c.get("hq") for c in COMPANIES.values()}
+    old = conn.execute("SELECT id, company, location FROM jobs WHERE country_source IS NULL").fetchall()
+    drop, keep = [], []
+    for job_id, company, location in old:
+        ok, reason = geo.classify([location or ""], us_employer=not hq.get(company))
+        if ok:
+            keep.append((reason + "-legacy", " " + " ".join(geo.tags(location or "")) + " ", job_id))
+        else:
+            drop.append((job_id,))
+    conn.executemany("DELETE FROM jobs WHERE id = ?", drop)
+    conn.executemany("UPDATE jobs SET country_source = ?, geo = ? WHERE id = ?", keep)
+    return len(drop)
 
 
 @contextmanager
@@ -630,86 +837,167 @@ def _sync_lock(path):
         f.close()
 
 
-def sync(companies=None, path=None):
-    """Fetch every board and upsert into SQLite. Failed boards keep their old rows.
+def _set_meta(conn, key, value):
+    conn.execute("INSERT INTO meta (key, value) VALUES (?, ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 
-    Rows are written as each board finishes. Returns counts(), or None if
-    another process is already syncing this DB.
+
+def sync(companies=None, path=None, report_path=None, details=None):
+    """Fetch every board and upsert its US jobs into SQLite. Failed boards keep their old rows.
+
+    Rows are written as each board finishes, then Workday descriptions are fetched for up
+    to `details` postings (default WORKDAY_DESC_PER_NIGHT). report_path (or env SYNC_REPORT)
+    gets every posting's classification as JSON lines. Returns counts(), or None if another
+    process is already syncing this DB.
     """
     full = companies is None
     companies = COMPANIES if full else companies
     path = path or db_path()
+    report_path = report_path or os.environ.get("SYNC_REPORT")
     with _sync_lock(path) as got:
         if not got:
             return None
         conn = _connect(path)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        load_external(conn, now)
+        _migrate(conn)
         conn.commit()
 
-        failed = []
+        failed, report, reasons = [], [], {}
         with ThreadPoolExecutor(max_workers=SYNC_WORKERS) as pool:
-            futures = {pool.submit(fetch_company, key, cfg): key for key, cfg in companies.items()}
+            futures = {pool.submit(fetch_company, key, cfg, report): key for key, cfg in companies.items()}
             for fut in as_completed(futures):
                 key = futures.pop(fut)  # drop the reference so saved rows can be freed
                 jobs = fut.result()
-                if not jobs:
+                if jobs is None:
                     failed.append(key)
                     continue
                 _save_company(conn, companies[key], jobs, now)
                 conn.commit()
+        for _, source, _, _, _, reason, kept in report:
+            k = f"{'kept' if kept else 'dropped'}:{reason}"
+            reasons[k] = reasons.get(k, 0) + 1
+        if report_path:
+            with open(report_path, "w") as f:
+                for row in report:
+                    f.write(json.dumps(dict(zip(("company", "source", "id", "title", "location", "reason",
+                                                 "kept"), row))) + "\n")
 
         if full:
             # Drop rows of boards that were removed from COMPANIES.
             configured = {(c["name"], c["ats"]) for c in companies.values()}
-            for name, source in conn.execute(
-                    f"SELECT DISTINCT company, source FROM jobs WHERE source IN "
-                    f"({','.join('?' * len(FETCHERS))})", _protected_sources()).fetchall():
+            for name, source in conn.execute("SELECT DISTINCT company, source FROM jobs").fetchall():
                 if (name, source) not in configured:
                     conn.execute("DELETE FROM jobs WHERE company = ? AND source = ?", (name, source))
+        conn.commit()
 
-        conn.execute("INSERT INTO meta (key, value) VALUES ('last_sync', ?) "
-                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (now,))
-        conn.execute("INSERT INTO meta (key, value) VALUES ('last_sync_failed', ?) "
-                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (",".join(sorted(failed)),))
+        limit = WORKDAY_DESC_PER_NIGHT if details is None else details
+        detail_stats = fetch_workday_details(conn, companies, limit) if limit > 0 else {}
+
+        _set_meta(conn, "last_sync", now)
+        _set_meta(conn, "last_sync_failed", ",".join(sorted(failed)))
+        _set_meta(conn, "last_sync_report", json.dumps({"postings": reasons, "workday_details": detail_stats},
+                                                       sort_keys=True))
         conn.commit()
         conn.close()
     return counts(path)
 
 
-def load_external(conn, now, path=None) -> int:
-    """Replace all non-ATS rows with the jobfinder export. Missing file: leave them alone."""
-    path = path or EXTERNAL_JSON
-    if not os.path.exists(path):
-        return 0
-    with open(path) as f:
-        jobs = [j for j in json.load(f).get("jobs", []) if j.get("title") and j.get("url")]
-    protected = _protected_sources()
-    marks = ",".join("?" * len(protected))
-    conn.execute(f"DELETE FROM jobs WHERE source NOT IN ({marks})", protected)
-    conn.executemany("""
-        INSERT OR REPLACE INTO jobs (id, company, title, location, function, url, source, fortune500, posted,
-                                     date_kind, first_seen, last_seen, exp_min, exp_max, lpa_min, lpa_max)
-        VALUES (:id, :company, :title, :location, :function, :url, :source, 0, :posted, 'found', :posted, :now,
-                :exp_min, :exp_max, :lpa_min, :lpa_max)
-    """, [{"id": j["id"], "company": j.get("company") or "Unknown", "title": j["title"],
-           "location": j.get("location") or "Location not specified",
-           "function": j.get("function") or "", "url": j["url"], "source": j.get("source") or "jobfinder",
-           # jobfinder's `posted` is the day its scraper first saw the job, not a publish date.
-           "posted": j.get("posted") or now, "now": now,
-           **{k: _num(j.get(k)) for k in ("exp_min", "exp_max", "lpa_min", "lpa_max")}} for j in jobs
-          if (j.get("source") or "jobfinder") not in protected])
-    return len(jobs)
+# ── Workday descriptions (one request per posting, a capped number per night) ──
+
+def _workday_detail(url, cfg):
+    """jobPostingInfo for one posting: (info, status). status: ok, gone, challenged, error."""
+    prefix = f"{workday_host(cfg)}/en-US/{cfg['site']}"
+    if not url.startswith(prefix):
+        return None, "error"
+    api = f"{workday_host(cfg)}/wday/cxs/{cfg['slug']}/{cfg['site']}{url[len(prefix):]}"
+    for attempt in range(3):
+        try:
+            resp = requests.get(api, headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                                timeout=TIMEOUT)
+        except requests.RequestException:
+            time.sleep(2 * (attempt + 1))
+            continue
+        if _challenged(resp):
+            return None, "challenged"
+        if resp.status_code == 429 or resp.status_code >= 500:
+            wait = resp.headers.get("Retry-After", "")
+            time.sleep(min(int(wait), 60) if wait.isdigit() else 5 * (attempt + 1))
+            continue
+        if resp.status_code in (404, 410):
+            return None, "gone"
+        if resp.status_code != 200:
+            return None, "error"
+        try:
+            return (resp.json() or {}).get("jobPostingInfo") or {}, "ok"
+        except ValueError:
+            return None, "error"
+    return None, "error"
 
 
-def _num(value):
-    """Optional experience/salary numbers from the export: a positive number or None."""
-    try:
-        n = float(value)
-    except (TypeError, ValueError):
-        return None
-    return (int(n) if n == int(n) else n) if n > 0 else None
+def fetch_workday_details(conn, companies, limit, workers=None):
+    """Fill description / pay / sponsorship for Workday postings that lack one, newest first.
 
+    Stops for good on a bot challenge (no retries, no workarounds) and per host after
+    five failures in a row. Returns counts by outcome.
+    """
+    by_name = {c["name"]: c for c in companies.values() if c.get("ats") == "workday"}
+    if not by_name:
+        return {}
+    retry_before = (datetime.now(timezone.utc) - timedelta(days=WORKDAY_DESC_RETRY_DAYS)).isoformat(timespec="seconds")
+    marks = ",".join("?" * len(by_name))
+    todo = conn.execute(
+        f"SELECT id, company, url, location FROM jobs WHERE source = 'workday' AND description IS NULL "
+        f"AND company IN ({marks}) AND (desc_checked IS NULL OR desc_checked < ?) "
+        f"ORDER BY COALESCE(posted, first_seen) DESC, id LIMIT ?",
+        (*by_name, retry_before, int(limit))).fetchall()
+    stats, lock, stop = {}, threading.Lock(), threading.Event()
+    fails = {}
+
+    def one(row):
+        job_id, company, url, location = row
+        cfg = by_name[company]
+        host = workday_host(cfg)
+        if stop.is_set() or fails.get(host, 0) >= 5:
+            return job_id, None, "skipped", location
+        info, status = _workday_detail(url, cfg)
+        with lock:
+            fails[host] = 0 if status in ("ok", "gone") else fails.get(host, 0) + 1
+            if status == "challenged":
+                stop.set()
+        return job_id, info, status, location
+
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with ThreadPoolExecutor(max_workers=workers or WORKDAY_DESC_WORKERS) as pool:
+        for job_id, info, status, location in pool.map(one, todo):
+            stats[status] = stats.get(status, 0) + 1
+            if status == "skipped":
+                continue
+            if status != "ok":
+                conn.execute("UPDATE jobs SET desc_checked = ? WHERE id = ?", (now, job_id))
+                continue
+            desc = enrich.sanitize(info.get("jobDescription")) or None
+            text = enrich.to_text(desc) if desc else ""
+            pay = enrich.salary_from_text(text) if text else None
+            places = [p for p in [info.get("location")] + list(info.get("additionalLocations") or []) if p]
+            alt = "; ".join(places) if places and (_MULTI_RE.match(location or "") or
+                                                   location == "Location not specified") else None
+            sets = {"description": desc, "visa": enrich.sponsorship(text) if text else None, "desc_checked": now}
+            if pay:
+                sets.update(salary_min=pay[0], salary_max=pay[1], salary_unit=pay[2], salary_source="description")
+            if alt:
+                sets.update(alt_location=alt, geo=" " + " ".join(geo.tags(alt)) + " ")
+            assign = ", ".join(f"{k} = ?" for k in sets)
+            conn.execute(f"UPDATE jobs SET {assign} WHERE id = ? AND description IS NULL",
+                         (*sets.values(), job_id))
+            if sum(stats.values()) % 200 == 0:
+                conn.commit()
+    conn.commit()
+    if stop.is_set():
+        print("workday details: bot challenge, stopped for tonight")
+    return stats
+
+
+# ── Reading ─────────────────────────────────────────────────────────
 
 def counts(path=None) -> dict:
     path = path or db_path()
@@ -724,8 +1012,10 @@ def counts(path=None) -> dict:
         {"company": c, "jobs": n, "fortune500": bool(f)}
         for c, n, f in conn.execute(
             "SELECT company, COUNT(*), MAX(fortune500) FROM jobs "
-            "GROUP BY company ORDER BY COUNT(*) DESC").fetchall()
+            "GROUP BY company ORDER BY COUNT(*) DESC, company").fetchall()
     ]
+    with_salary, with_desc, sponsors = conn.execute(
+        "SELECT COUNT(salary_min), COUNT(description), SUM(visa = 'yes') FROM jobs").fetchone()
     meta = dict(conn.execute("SELECT key, value FROM meta").fetchall())
     conn.close()
     return {
@@ -735,12 +1025,16 @@ def counts(path=None) -> dict:
         "fortune500_companies": f500_companies,
         "by_source": by_source,
         "by_company": by_company,
+        "with_salary": with_salary,
+        "with_description": with_desc,
+        "sponsors": sponsors or 0,
         "last_sync": meta.get("last_sync"),
     }
 
 
-def _filters(function="", location="", ids=None, company="", posted_from="", posted_to=""):
-    """function / location take one substring or a list of alternatives (any may match)."""
+def _filters(function="", location="", ids=None, company="", posted_from="", posted_to="", geo_tag=""):
+    """function / location take one substring or a list of alternatives (any may match).
+    geo_tag: a state code or metro slug from geo.tags() (or a list: any may match)."""
     where, params = [], []
     functions = [function] if isinstance(function, str) else list(function or [])
     locations = [location] if isinstance(location, str) else list(location or [])
@@ -751,8 +1045,13 @@ def _filters(function="", location="", ids=None, company="", posted_from="", pos
         for f in functions:
             params += [f"%{f.lower()}%"] * 2
     if locations:
-        where.append("(" + " OR ".join(["LOWER(location) LIKE ?"] * len(locations)) + ")")
+        where.append("(" + " OR ".join([f"LOWER({LOC}) LIKE ?"] * len(locations)) + ")")
         params += [f"%{x.lower()}%" for x in locations]
+    tags = [geo_tag] if isinstance(geo_tag, str) else list(geo_tag or [])
+    tags = [t for t in tags if t]
+    if tags:
+        where.append("(" + " OR ".join(["geo LIKE ?"] * len(tags)) + ")")
+        params += [f"% {t} %" for t in tags]
     if company:
         where.append("company = ? COLLATE NOCASE")
         params.append(company)
@@ -768,36 +1067,49 @@ def _filters(function="", location="", ids=None, company="", posted_from="", pos
     return (" WHERE " + " AND ".join(where)) if where else "", params
 
 
+FIELDS = ("id", "company", "title", "location", "function", "url", "source", "fortune500", "posted", "first_seen",
+          "date_kind", "geo", "workplace", "salary_min", "salary_max", "salary_unit", "visa", "has_desc",
+          "country_source")
+
+
 def search_jobs(function="", location="", ids=None, path=None, company="",
-                posted_from="", posted_to="", limit=None, offset=0):
-    where, params = _filters(function, location, ids, company, posted_from, posted_to)
-    sql = ("SELECT id, company, title, location, function, url, source, fortune500, posted, first_seen, "
-           "date_kind, exp_min, exp_max, lpa_min, lpa_max "
-           "FROM jobs" + where + " ORDER BY COALESCE(posted, first_seen) DESC, company, title")
+                posted_from="", posted_to="", limit=None, offset=0, geo_tag=""):
+    where, params = _filters(function, location, ids, company, posted_from, posted_to, geo_tag)
+    sql = (f"SELECT id, company, title, {LOC}, function, url, source, fortune500, posted, first_seen, "
+           "date_kind, geo, workplace, salary_min, salary_max, salary_unit, visa, "
+           "description IS NOT NULL AND description != '', country_source "
+           "FROM jobs" + where + " ORDER BY COALESCE(posted, first_seen) DESC, company, title, id")
     if limit is not None:
         sql += " LIMIT ? OFFSET ?"
         params += [int(limit), int(offset)]
     conn = _connect(path or db_path())
     rows = conn.execute(sql, params).fetchall()
     conn.close()
-    return [{
-        "id": r[0], "company": r[1], "title": r[2], "location": r[3],
-        "function": r[4], "url": r[5], "source": r[6], "fortune500": bool(r[7]),
-        "posted": r[8], "first_seen": r[9], "date_kind": r[10] or _default_kind(r[6]),
-        "exp_min": r[11], "exp_max": r[12], "lpa_min": r[13], "lpa_max": r[14],
-    } for r in rows]
+    out = []
+    for r in rows:
+        j = dict(zip(FIELDS, r))
+        j["fortune500"], j["has_desc"] = bool(j["fortune500"]), bool(j["has_desc"])
+        j["date_kind"] = j["date_kind"] or _default_kind(j["source"])
+        j["geo"] = (j["geo"] or "").strip()
+        out.append(j)
+    return out
+
+
+def description(job_id, path=None):
+    conn = _connect(path or db_path())
+    row = conn.execute("SELECT description FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    conn.close()
+    return (row[0] if row else None) or ""
 
 
 def _default_kind(source):
     """date_kind for rows saved before the column existed."""
-    if source == "greenhouse":
-        return "updated"  # these rows hold updated_at
-    return "posted" if source in FETCHERS else "found"
+    return "updated" if source == "greenhouse" else "posted"
 
 
 def count_jobs(function="", location="", ids=None, path=None, company="",
-               posted_from="", posted_to="") -> int:
-    where, params = _filters(function, location, ids, company, posted_from, posted_to)
+               posted_from="", posted_to="", geo_tag="") -> int:
+    where, params = _filters(function, location, ids, company, posted_from, posted_to, geo_tag)
     conn = _connect(path or db_path())
     n = conn.execute("SELECT COUNT(*) FROM jobs" + where, params).fetchone()[0]
     conn.close()
@@ -810,8 +1122,9 @@ if __name__ == "__main__":
     c = sync()
     if c is None:
         raise SystemExit("Another sync is already running.")
-    print(f"{c['total']} jobs from {c['companies']} companies "
+    print(f"{c['total']} US jobs from {c['companies']} companies "
           f"({c['fortune500_jobs']} Fortune 500) in {time.time() - started:.0f}s — sources: {c['by_source']}")
+    print(f"  with description {c['with_description']}, with pay {c['with_salary']}, sponsors visa {c['sponsors']}")
     for row in c["by_company"][:60]:
         flag = "F500" if row["fortune500"] else "    "
         print(f"  {flag}  {row['company']:<24} {row['jobs']:>4}")

@@ -41,7 +41,7 @@
 
         <p>Datadog uses <strong>Greenhouse</strong> for their ATS. Their board is actively maintained and roles update frequently — especially in engineering and SRE. We poll their Greenhouse API directly so our listings are always current.</p>
 
-        <p><a href="/companies/datadog">Browse live Datadog openings</a> with direct apply links.</p>
+        <p>{% if live_company('datadog') %}<a href="/companies/datadog">Browse live Datadog openings</a>{% else %}Browse live Datadog openings{% endif %} with direct apply links.</p>
 
         <h2>The Datadog Engineering Bar</h2>
 
@@ -78,7 +78,7 @@
 
         <p>If you're an engineer who wants to work on genuinely hard infrastructure problems with immediate customer impact, Datadog is one of the best places in tech.</p>
 
-        <p><a href="/companies/datadog" class="btn btn-solid">See live Datadog openings →</a></p>
+        <p>{% if live_company('datadog') %}<a href="/companies/datadog" class="btn btn-solid">See live Datadog openings →</a>{% else %}See live Datadog openings →{% endif %}</p>
     </section>
 </article>
 {% endblock %}

@@ -29,7 +29,7 @@
 
         <p>Coinbase uses <strong>Greenhouse</strong> for their ATS, and their public board updates in real time. Unlike many crypto companies that hire in volatile bursts, Coinbase maintains steady headcount across engineering, product, design, and compliance. Their remote-first policy also means many roles are location-agnostic.</p>
 
-        <p>We track Coinbase's Greenhouse board directly. You can <a href="/companies/coinbase">browse all live Coinbase openings</a> here — no delay, no stale listings.</p>
+        <p>We track Coinbase's Greenhouse board directly. You can {% if live_company('coinbase') %}<a href="/companies/coinbase">browse all live Coinbase openings</a>{% else %}browse all live Coinbase openings{% endif %} here — no delay, no stale listings.</p>
 
         <h2>The Coinbase Hiring Bar</h2>
 
@@ -81,7 +81,7 @@
             <li>Product Manager — retail, institutional, and developer platforms</li>
         </ul>
 
-        <p><a href="/companies/coinbase" class="btn btn-solid">See live Coinbase openings →</a></p>
+        <p>{% if live_company('coinbase') %}<a href="/companies/coinbase" class="btn btn-solid">See live Coinbase openings →</a>{% else %}See live Coinbase openings →{% endif %}</p>
     </section>
 </article>
 {% endblock %}
