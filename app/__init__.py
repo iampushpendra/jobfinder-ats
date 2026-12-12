@@ -17,9 +17,9 @@ WEEKLY_PAGES = 4          # weekly digests built: this week and the three before
 
 
 def site_url():
-    """Absolute base URL for canonical/OG/sitemap/JSON-LD. SITE_URL wins, else the pages.dev URL."""
+    """Absolute base URL for canonical/OG/sitemap/JSON-LD. SITE_URL wins, else the workers.dev URL."""
     project = os.environ.get("CF_PAGES_PROJECT") or "fortune500-jobs"
-    return (os.environ.get("SITE_URL") or f"https://{project}.pages.dev").rstrip("/")
+    return (os.environ.get("SITE_URL") or f"https://{project}.loan-book.workers.dev").rstrip("/")
 
 
 BLOG_POSTS = [

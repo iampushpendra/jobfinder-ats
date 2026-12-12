@@ -12,7 +12,7 @@ sitemap.xml, the job shards data/jobs-<n>.json, static/*, and the Google
 verification file at the root. Pages redirects /x.html to /x, so a `_redirects`
 rewrite keeps /google<token>.html answering 200 itself.
 
-SITE_URL (or CF_PAGES_PROJECT -> https://<project>.pages.dev) sets canonical,
+SITE_URL (or CF_PAGES_PROJECT -> https://<project>.loan-book.workers.dev) sets canonical,
 OG, sitemap and JSON-LD URLs. The build goes to <out>.tmp and replaces <out>
 only once every page rendered and every internal link resolved.
 """

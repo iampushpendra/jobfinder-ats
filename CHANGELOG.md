@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.1 (2026-12-12)
+- Deploy with `wrangler deploy` (Cloudflare Pages projects are now Workers with static assets); add `wrangler.jsonc`.
+- Live at https://fortune500-jobs.loan-book.workers.dev; canonical/sitemap default to that URL.
+
 ## 3.0.0 (2026-12-12)
 - Hosting moved from Render to Cloudflare Pages as a static site (project `fortune500-jobs`), rebuilt and
   deployed every night from this Mac. Render never auto-deployed and wiped its disk on every wake, so the

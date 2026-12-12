@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Nightly rebuild of the static site: one sync -> blog posts -> static build -> Cloudflare Pages.
+# Nightly rebuild of the static site: one sync -> blog posts -> static build -> Cloudflare (Worker with static assets, wrangler.jsonc).
 # launchd runs it at 22:30 (scripts/com.pushpendra.jobfinder-nightly.plist), after jobfinder
 # publishes data/jobfinder.json at 22:00. Safe to run by hand; output also goes to logs/nightly.log.
 #
@@ -63,18 +63,12 @@ if [ -n "${NIGHTLY_NO_DEPLOY:-}" ]; then
     echo "NIGHTLY_NO_DEPLOY set; built dist/, not deploying"; exit 0
 fi
 
-echo "--- deploy to Cloudflare Pages project $PROJECT"
-export WRANGLER_SEND_METRICS=false
-wrangler() { npx -y wrangler@4 "$@"; }
+echo "--- deploy to Cloudflare Worker $PROJECT (static assets, see wrangler.jsonc)"
+export WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true CI=true
 if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
     echo "error: CLOUDFLARE_API_TOKEN is set but CLOUDFLARE_ACCOUNT_ID is not"; exit 1
 fi
-projects=$(wrangler pages project list) || { echo "error: wrangler cannot list projects (not logged in?)"; exit 1; }
-if ! print -r -- "$projects" | grep -qE "(^|[^A-Za-z0-9-])${PROJECT}([^A-Za-z0-9-]|$)"; then
-    echo "creating Pages project $PROJECT"
-    wrangler pages project create "$PROJECT" --production-branch main
-fi
-# A Pages deploy is atomic: the old version stays live unless the whole upload succeeds.
-wrangler pages deploy dist --project-name "$PROJECT" --branch main --commit-dirty=true \
-    --commit-message "nightly $(date +%F): $total jobs"
+# Cloudflare Pages is now part of Workers; `pages deploy` no longer works for this project.
+# A deploy is atomic: the old version stays live unless the whole upload succeeds.
+npx -y wrangler@4 deploy --name "$PROJECT" --message "nightly $(date +%F): $total jobs"
 echo "=== done $(date '+%H:%M:%S'): $total jobs deployed to $PROJECT ==="

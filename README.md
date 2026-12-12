@@ -1,9 +1,9 @@
 # jobfinder-ats
 
-Current version: **3.0.0** (2026-12-12), see [CHANGELOG.md](CHANGELOG.md).
+Current version: **3.0.1** (2026-12-12), see [CHANGELOG.md](CHANGELOG.md).
 
 Job board for Fortune 500 and top tech companies, published as a **static site on Cloudflare Pages**
-(project `fortune500-jobs`, https://fortune500-jobs.pages.dev). This Mac rebuilds and deploys it every
+(project `fortune500-jobs`, https://fortune500-jobs.loan-book.workers.dev). This Mac rebuilds and deploys it every
 night; there is no server. The Flask app in `app/` renders the pages, both for local development and for
 the static build.
 
@@ -43,7 +43,7 @@ expand to aliases (`bangalore` also finds Bengaluru, `product manager` also find
 Favorites are kept in the browser's localStorage.
 
 `SITE_URL` sets the absolute URLs (canonical, og:url, sitemap, JSON-LD). It defaults to
-`https://$CF_PAGES_PROJECT.pages.dev`; set it when a custom domain is attached.
+`https://$CF_PAGES_PROJECT.loan-book.workers.dev`; set it when a custom domain is attached.
 
 ## Nightly pipeline
 

@@ -399,7 +399,7 @@ class BlogRoutesTest(unittest.TestCase):
         body = self.client.get("/blog/pm-jobs-in-pune-december-2026").get_data(as_text=True)
         self.assertIn("<title>PM Jobs in Pune</title>", body)
         self.assertIn('content="PM Jobs in Pune description"', body)
-        self.assertIn('<link rel="canonical" href="https://fortune500-jobs.pages.dev/blog/'
+        self.assertIn('<link rel="canonical" href="https://fortune500-jobs.loan-book.workers.dev/blog/'
                       'pm-jobs-in-pune-december-2026">', body)
         self.assertIn('<meta property="og:type" content="article">', body)
         self.assertIn('"@type": "Article"', body)
@@ -423,7 +423,7 @@ class BlogRoutesTest(unittest.TestCase):
         second = self.client.get("/blog/page/2").get_data(as_text=True)
         self.assertIn("Post number 0", second)
         self.assertIn("Job Search Tips", second)       # hand-written posts are older
-        self.assertIn('<link rel="canonical" href="https://fortune500-jobs.pages.dev/blog/page/2">',
+        self.assertIn('<link rel="canonical" href="https://fortune500-jobs.loan-book.workers.dev/blog/page/2">',
                       second)
         self.assertEqual(self.client.get("/blog/page/3").status_code, 404)
         self.assertEqual(self.client.get("/blog/page/1").status_code, 404)  # page 1 is /blog
@@ -432,7 +432,7 @@ class BlogRoutesTest(unittest.TestCase):
     def test_sitemap_lists_markdown_posts_with_lastmod(self):
         write_post(self.dir, "2026-12-12", "pm-jobs-in-pune-december-2026", "pm-city:pune")
         body = self.client.get("/sitemap.xml").get_data(as_text=True)
-        self.assertIn("<loc>https://fortune500-jobs.pages.dev/blog/pm-jobs-in-pune-december-2026</loc>"
+        self.assertIn("<loc>https://fortune500-jobs.loan-book.workers.dev/blog/pm-jobs-in-pune-december-2026</loc>"
                       "<lastmod>2026-12-12</lastmod>", body)
         self.assertIn("/blog/stripe-careers-application-guide</loc><lastmod>2026-11-05</lastmod>", body)
 

@@ -9,3 +9,4 @@ logs/
 dist/
 dist.tmp/
 .DS_Store
+.wrangler/
