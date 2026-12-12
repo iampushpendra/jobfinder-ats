@@ -269,6 +269,13 @@ COMPANIES = {
     "sony": {"name": "Sony", "ats": "workday", "slug": "sonyglobal", "wd": 1, "site": "SonyGlobalCareers", "hq": "JP"},
     "warnerbrosdiscovery": {"name": "Warner Bros. Discovery", "ats": "workday", "slug": "warnerbros", "wd": 5, "site": "global", "fortune500": True},
     "zoom": {"name": "Zoom", "ats": "workday", "slug": "zoom", "wd": 5, "site": "Zoom"},
+    # Added in 5.0 (verified 2026-12-12)
+    "morganstanley": {"name": "Morgan Stanley", "ats": "workday", "slug": "ms", "wd": 5, "site": "External", "fortune500": True},
+    "centene": {"name": "Centene", "ats": "workday", "slug": "centene", "wd": 5, "site": "Centene_External", "fortune500": True},
+    "equinix": {"name": "Equinix", "ats": "workday", "slug": "equinix", "wd": 1, "site": "External", "fortune500": True},
+    "kla": {"name": "KLA", "ats": "workday", "slug": "kla", "wd": 1, "site": "Search", "fortune500": True},
+    "gehealthcare": {"name": "GE HealthCare", "ats": "workday", "slug": "gehc", "wd": 5, "site": "GEHC_ExternalSite", "fortune500": True},
+    "johnsoncontrols": {"name": "Johnson Controls", "ats": "workday", "slug": "jci", "wd": 5, "site": "JCI"},
     # ── Lever ──────────────────────────────────────────────────────
     "palantir": {"name": "Palantir", "ats": "lever", "slug": "palantir"},
     "spotify": {"name": "Spotify", "ats": "lever", "slug": "spotify", "hq": "SE"},
