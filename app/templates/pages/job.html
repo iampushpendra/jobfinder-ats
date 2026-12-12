@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "_job_card.html" import job_card %}
+
+{% block title %}{{ job.title }} at {{ job.company }}{% if job.location and job.location != 'Location not specified' %} — {{ job.location }}{% endif %}{% endblock %}
+{% block meta_description %}{{ description }}{% endblock %}
+{% block meta_keywords %}{{ job.title }}, {{ job.company }} jobs, {{ job.company }} careers{% endblock %}
+{% block og_title %}{{ job.title }} at {{ job.company }}{% endblock %}
+{% block og_description %}{{ [job.location, v.exp, v.salary, v.label] | select | join(' · ') }}{% endblock %}
+
+{% block extra_head %}
+{% if ld %}<script type="application/ld+json">{{ ld | tojson }}</script>{% endif %}
+{% endblock %}
+
+{% block content %}
+<article class="content-page job-detail" data-id="{{ job.id }}" data-seen="{{ v.first_seen }}">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="/">Jobs</a>
+        <span aria-hidden="true">/</span>
+        {% if v.company_key %}<a href="/companies/{{ v.company_key }}">{{ job.company }}</a>{% else %}<span>{{ job.company }}</span>{% endif %}
+    </nav>
+
+    <div class="detail-top">
+        <span class="monogram monogram-lg" aria-hidden="true">{{ (job.company or '?')|trim|first|upper }}</span>
+        <div>
+            <p class="detail-company">{% if v.company_key %}<a href="/companies/{{ v.company_key }}">{{ job.company }}</a>{% else %}{{ job.company }}{% endif %}</p>
+            {% if job.fortune500 %}<span class="pill pill-f500">Fortune 500</span>{% endif %}
+        </div>
+    </div>
+    <h1>{{ job.title }}</h1>
+
+    <div class="meta detail-meta">
+        <span class="chip chip-loc">{{ job.location }}</span>
+        {% if v.mode_label %}<span class="chip chip-mode">{{ v.mode_label }}</span>{% endif %}
+        <span class="chip">{{ v.level_label }}</span>
+        {% if v.exp %}<span class="chip chip-strong">{{ v.exp }}</span>{% endif %}
+        {% if v.salary %}<span class="chip chip-strong">{{ v.salary }}</span>{% endif %}
+        {% if v.ts %}<time class="chip posted" data-ts="{{ v.ts }}" data-kind="{{ v.kind }}" datetime="{{ v.iso }}" title="{{ v.date }}">{{ v.label }}</time>{% endif %}
+    </div>
+
+    <div class="detail-actions">
+        <a class="btn btn-solid btn-lg" href="{{ job.url }}" target="_blank" rel="noopener nofollow">{{ v.apply_label }} <span class="btn-icon">↗</span></a>
+        <button class="btn btn-ghost act-wide" data-act="save" type="button" aria-pressed="false">☆</button>
+        <button class="btn btn-ghost act-wide" data-act="applied" type="button" aria-pressed="false">✓</button>
+        <button class="btn btn-ghost" data-share type="button" data-share-title="{{ job.title }} at {{ job.company }}">Share</button>
+    </div>
+
+    <section class="content-section">
+        <h2>About this listing</h2>
+        <p>{{ description }}</p>
+        <dl class="facts">
+            <dt>Company</dt><dd>{{ job.company }}</dd>
+            <dt>Location</dt><dd>{{ job.location }}</dd>
+            {% if v.mode_label %}<dt>Work mode</dt><dd>{{ v.mode_label }} <span class="muted">(from the location text)</span></dd>{% endif %}
+            <dt>Seniority</dt><dd>{{ v.level_label }} <span class="muted">(from the job title)</span></dd>
+            {% if v.exp %}<dt>Experience</dt><dd>{{ v.exp }}</dd>{% endif %}
+            {% if v.salary %}<dt>Salary</dt><dd>{{ v.salary }}</dd>{% endif %}
+            {% if job.function %}<dt>Team</dt><dd>{{ job.function }}</dd>{% endif %}
+            <dt>{{ {'posted': 'Posted', 'updated': 'Last updated', 'found': 'First listed'}[v.kind] }}</dt><dd>{{ v.date }}</dd>
+            <dt>Apply at</dt><dd>{{ v.host }}</dd>
+        </dl>
+    </section>
+
+    {% if same_co %}
+    <section class="related-jobs">
+        <h2>More at {{ job.company }}</h2>
+        <div class="jobs jobs-compact">{% for j, jv in same_co %}{{ job_card(j, jv, 'h3') }}{% endfor %}</div>
+    </section>
+    {% endif %}
+    {% if same_role %}
+    <section class="related-jobs">
+        <h2>Similar {{ role_name }} jobs</h2>
+        <div class="jobs jobs-compact">{% for j, jv in same_role %}{{ job_card(j, jv, 'h3') }}{% endfor %}</div>
+    </section>
+    {% endif %}
+
+    <section class="related-links">
+        <h2>Keep looking</h2>
+        <div class="link-group">
+            <a href="/">All jobs</a>
+            {% if v.company_key %}<a href="/companies/{{ v.company_key }}">{{ job.company }} jobs</a>{% endif %}
+            {% if role_slug %}<a href="/roles/{{ role_slug }}">{{ role_name }} jobs</a>{% endif %}
+        </div>
+    </section>
+</article>
+{% endblock %}

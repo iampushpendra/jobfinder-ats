@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_job_card.html" import job_card %}
 
 {% block title %}{{ location }} Tech Jobs — Live Openings at Top Companies{% endblock %}
 {% block meta_description %}Find live tech jobs in {{ location }}. Sourced directly from company ATS boards at Stripe, OpenAI, Airbnb, and more. Apply directly — no dead listings.{% endblock %}
@@ -20,33 +21,7 @@
     {% if jobs %}
     <section class="jobs-listing" aria-label="Job openings in {{ location }}">
         <p class="results-count">{{ total }} open role{{ 's' if total > 1 else '' }}{% if total > jobs | length %} · showing the {{ jobs | length }} newest{% endif %}</p>
-        {% for job in jobs %}
-        <article class="card job-card">
-            <div class="card-top">
-                <div class="company">
-                    <span class="monogram" aria-hidden="true">{{ job.company[0] }}</span>
-                    <span class="company-name">{{ job.company }}</span>
-                </div>
-                {% if job.fortune500 %}
-                <span class="pill pill-f500">Fortune 500</span>
-                {% endif %}
-            </div>
-            <h2 class="job-title">
-                <a href="{{ job.url }}" target="_blank" rel="noopener">{{ job.title }}</a>
-            </h2>
-            <div class="meta">
-                <span class="chip">{{ job.location }}</span>
-                {% if job.function %}
-                <span class="chip">{{ job.function }}</span>
-                {% endif %}
-                <span class="chip chip-source">{{ job.source }}</span>
-            </div>
-            <div class="card-foot">
-                <span class="host">{{ job.url | replace('https://', '') | replace('http://', '') | replace('www.', '') }}</span>
-                <a class="btn btn-solid" href="{{ job.url }}" target="_blank" rel="noopener">Apply ↗</a>
-            </div>
-        </article>
-        {% endfor %}
+        {% for job, v in cards %}{{ job_card(job, v) }}{% endfor %}
     </section>
     {% else %}
     <div class="empty">

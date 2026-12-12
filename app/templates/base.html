@@ -14,7 +14,7 @@
     <meta property="og:site_name" content="Fortune 500 Job Board">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="canonical" href="{% block canonical %}{{ site_url }}{{ request.path }}{% endblock %}">
-    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/style.css?v={{ asset_v('style.css') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script type="application/ld+json">
@@ -45,7 +45,7 @@
     <link rel="alternate" type="application/rss+xml" title="Hiring data posts" href="{{ site_url }}/feed.xml">
     {% block extra_head %}{% endblock %}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
     <header class="site-header">
         <div class="header-bar">
             <a class="brand" href="/">
@@ -94,6 +94,7 @@
     })();
     </script>
     {% block scripts %}{% endblock %}
+    <script src="/static/jobs.js?v={{ asset_v('jobs.js') }}" defer></script>
     <!-- Cloudflare Web Analytics (no cookies) -->
     <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "872b496642e44294a4422a2f50539766"}'></script>
 </body>

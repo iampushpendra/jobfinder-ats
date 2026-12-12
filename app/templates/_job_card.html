@@ -1,0 +1,29 @@
+{# One job card. `v` is jobdata.view(job): static/jobs.js card() builds the same markup in the browser. #}
+{% macro job_card(job, v, heading='h2') %}
+<article class="card job-card" data-id="{{ job.id }}" data-seen="{{ v.first_seen }}">
+    <div class="card-top">
+        <div class="company">
+            <span class="monogram" aria-hidden="true">{{ (job.company or '?')|trim|first|upper }}</span>
+            {% if v.company_key %}<a class="company-name" href="/companies/{{ v.company_key }}">{{ job.company }}</a>{% else %}<span class="company-name">{{ job.company }}</span>{% endif %}
+        </div>
+        {% if job.fortune500 %}<span class="pill pill-f500">Fortune 500</span>{% endif %}
+    </div>
+    <{{ heading }} class="job-title">{% if v.detail %}<a href="{{ v.detail }}">{{ job.title }}</a>{% else %}<a href="{{ job.url }}" target="_blank" rel="noopener nofollow">{{ job.title }}</a>{% endif %}</{{ heading }}>
+    <div class="meta">
+        <span class="chip chip-loc">{{ job.location }}</span>
+        {% if v.mode in ('remote', 'hybrid') %}<span class="chip chip-mode">{{ v.mode_label }}</span>{% endif %}
+        {% if v.level != 'mid' %}<span class="chip">{{ v.level_label }}</span>{% endif %}
+        {% if v.exp %}<span class="chip chip-strong">{{ v.exp }}</span>{% endif %}
+        {% if v.salary %}<span class="chip chip-strong">{{ v.salary }}</span>{% endif %}
+    </div>
+    <div class="card-foot">
+        <span class="foot-meta">{% if v.ts %}<time class="posted" data-ts="{{ v.ts }}" data-kind="{{ v.kind }}" datetime="{{ v.iso }}" title="{{ v.date }}">{{ v.label }}</time>{% endif %}<span class="host">{{ v.host }}</span></span>
+        <div class="card-actions">
+            <button class="act fav-btn" data-act="save" type="button" aria-pressed="false" aria-label="Save job" title="Save job">☆</button>
+            <button class="act" data-act="applied" type="button" aria-pressed="false" aria-label="Mark as applied" title="Mark as applied">✓</button>
+            <button class="act" data-act="hide" type="button" aria-label="Hide this job" title="Hide this job">✕</button>
+            <a class="btn btn-solid" href="{{ job.url }}" target="_blank" rel="noopener nofollow">Apply <span class="btn-icon">↗</span></a>
+        </div>
+    </div>
+</article>
+{% endmacro %}

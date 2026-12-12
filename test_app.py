@@ -154,6 +154,16 @@ class FetcherTest(unittest.TestCase):
         self.assertEqual(out[0]["posted"], "2026-12-01T15:00:00+00:00")
         self.assertEqual((out[0]["function"], out[0]["fortune500"], out[0]["source"]), ("Eng", 1, "greenhouse"))
 
+    def test_greenhouse_uses_first_published_when_present(self):
+        jobs = [{"id": 1, "title": "A", "location": {"name": "NYC"}, "absolute_url": "https://gh.example/1",
+                 "updated_at": "2026-12-01T10:00:00Z", "first_published": "2026-10-01T10:00:00Z"},
+                {"id": 2, "title": "B", "location": {"name": "NYC"}, "absolute_url": "https://gh.example/2",
+                 "updated_at": "2026-12-01T10:00:00Z"}]
+        with mock.patch.object(sourcer.requests, "request", return_value=Resp({"jobs": jobs})):
+            out = sourcer.fetch_company("x", {"name": "X", "ats": "greenhouse", "slug": "x"})
+        self.assertEqual((out[0]["posted"], out[0]["date_kind"]), ("2026-10-01T10:00:00+00:00", "posted"))
+        self.assertEqual((out[1]["posted"], out[1]["date_kind"]), ("2026-12-01T10:00:00+00:00", "updated"))
+
     def test_workday_pages_until_cap(self):
         def page(method, url, json=None, **kw):
             off = json["offset"]
@@ -238,6 +248,56 @@ class FetcherTest(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
 
 
+class DateLabelTest(unittest.TestCase):
+    """What each source's date means, and the card label for it."""
+    NOW = 1796904000  # 2026-12-10T12:00:00Z
+
+    def kinds(self):
+        path = os.path.join(TMP, "kinds.db")
+        export = os.path.join(TMP, "kinds.json")
+        with open(export, "w") as f:
+            json.dump({"jobs": [{"id": "jf-1", "source": "linkedin", "title": "PM", "company": "Z", "location": "Pune",
+                                 "url": "https://www.linkedin.com/jobs/view/1", "posted": "2026-12-08T00:00:00+00:00",
+                                 "exp_min": 4, "exp_max": 7, "lpa_min": "18", "lpa_max": 0}]}, f)
+        rows = lambda cfg: [dict(fake_posts(cfg)[0], posted="2026-12-07T12:00:00+00:00")]
+        with mock.patch.object(sourcer, "EXTERNAL_JSON", export), mock.patch.dict(sourcer.FETCHERS, {"fake": rows}):
+            sourcer.sync(companies=FAKE_COMPANIES, path=path)
+        conn = sourcer._connect(path)  # a Greenhouse row saved before date_kind existed
+        conn.execute("INSERT INTO jobs (id, company, title, location, function, url, source, posted, first_seen, last_seen) "
+                     "VALUES ('gh-1', 'G', 'Engineer', 'NYC', '', 'https://gh.example/1', 'greenhouse', "
+                     "'2026-12-09T12:00:00+00:00', '2026-12-10T00:00:00+00:00', '2026-12-10T00:00:00+00:00')")
+        conn.commit()
+        conn.close()
+        return {j["id"]: j for j in sourcer.search_jobs(path=path)}
+
+    def test_labels_per_source(self):
+        jobs = self.kinds()
+        labels = {i: jobdata.view(j, self.NOW)["label"] for i, j in jobs.items()}
+        self.assertEqual(labels, {"101": "Posted 3d ago", "jf-1": "Found 2d ago", "gh-1": "Updated 1d ago"})
+        v = jobdata.view(jobs["jf-1"], self.NOW)
+        self.assertEqual((v["exp"], v["salary"], v["date"]), ("4-7 yrs", "₹18 LPA", "8 Dec 2026"))
+        self.assertEqual(jobdata.view(jobs["101"], self.NOW)["salary"], "")   # no salary data: nothing shown
+
+    def test_label_edges(self):
+        day = 86400
+        self.assertEqual(jobdata.date_label("posted", self.NOW - 60, self.NOW), "Posted today")
+        self.assertEqual(jobdata.date_label("posted", self.NOW + 3600, self.NOW), "Posted today")  # clock skew
+        self.assertEqual(jobdata.date_label("updated", self.NOW - day, self.NOW), "Updated 1d ago")
+        self.assertEqual(jobdata.date_label("found", self.NOW - 45 * day, self.NOW), "Found 30+ days ago")
+        self.assertEqual(jobdata.date_label("posted", 0, self.NOW), "")
+
+    def test_filter_rows_posted_windows(self):
+        day = 86400
+        jobs = [{"id": str(d), "title": "PM", "company": "C", "function": "", "location": "Pune", "fortune500": False,
+                 "posted": self.NOW - d * day - 1} for d in (0, 1, 2, 5, 10, 40)]
+        ids = lambda days: [j["id"] for j in jobdata.filter_rows(jobs, {"posted": days}, self.NOW)]
+        self.assertEqual(ids(1), ["0"])
+        self.assertEqual(ids(3), ["0", "1", "2"])
+        self.assertEqual(ids(7), ["0", "1", "2", "5"])
+        self.assertEqual(ids(30), ["0", "1", "2", "5", "10"])
+        self.assertEqual(len(ids(0)), 6)
+
+
 class AppTest(unittest.TestCase):
     def setUp(self):
         self.app = create_app()
@@ -286,6 +346,21 @@ class AppTest(unittest.TestCase):
         self.assertEqual(ids(function="Product-Manager", location="bangalore"), ["201", "202"])
         self.assertEqual(ids(function="staff"), ["203"])       # titles match too
         self.assertEqual(ids(function="engineering", location="pune"), ["203"])
+
+    def test_job_detail_page(self):
+        index = jobdata.detail_index()
+        path = index["paths"]["101"]
+        body = self.client.get(path).get_data(as_text=True)
+        self.assertIn("Staff Engineer", body)
+        self.assertIn("Apply on company site", body)
+        self.assertIn('href="https://boards.example/101"', body)
+        self.assertEqual(self.client.get("/jobs/no-such-job-0000000000").status_code, 404)
+        self.assertEqual(self.client.get(path + "x").status_code, 404)
+        self.assertIn(path, self.client.get("/sitemap-jobs.xml").get_data(as_text=True))
+        self.assertIn("/sitemap-jobs.xml</loc>", self.client.get("/sitemap.xml").get_data(as_text=True))
+        home = self.client.get("/").get_data(as_text=True)
+        self.assertIn(f'<a href="{path}">Staff Engineer</a>', home)
+        self.assertNotIn('"@type": "JobPosting"', home)   # JobPosting markup only on a single job's page
 
     def test_sourcer_dashboard(self):
         resp = self.client.get("/sourcer")  # fresh deploy: no configured board has rows yet

@@ -1,6 +1,6 @@
 # jobfinder-ats
 
-Current version: **3.2.1** (2026-12-12), see [CHANGELOG.md](CHANGELOG.md).
+Current version: **4.0.0** (2026-12-12), see [CHANGELOG.md](CHANGELOG.md).
 
 Job board for Fortune 500 and top tech companies, published as a **static site on Cloudflare Pages**
 (project `fortune500-jobs`, https://fortune500-jobs.loan-book.workers.dev). This Mac rebuilds and deploys it every
@@ -15,7 +15,8 @@ Jobs come from two places:
 - `data/jobfinder.json`, the daily export from the `jobfinder` project (LinkedIn, Naukri, job boards).
   `jobfinder/publish.py` rewrites and pushes it after each 22:00 run; the nightly sync loads it.
 
-Tunables (env): `MAX_JOBS_PER_COMPANY` (default 500), `SYNC_WORKERS` (default 8).
+Tunables (env): `MAX_JOBS_PER_COMPANY` (default 500), `SYNC_WORKERS` (default 8), `JOB_PAGE_CAP`
+(default 15000 job detail pages).
 
 ## Local development
 
@@ -29,18 +30,26 @@ Tunables (env): `MAX_JOBS_PER_COMPANY` (default 500), `SYNC_WORKERS` (default 8)
     python3 scripts/build_static.py --serve 8000               # preview dist/ with Pages' URL rules
 
 Every page in `app.site_paths()` (home, about, sourcer, blog index pages and posts, company, role,
-location and weekly pages) is rendered with Flask's test client and written as `<path>.html`, which Pages
+location and weekly pages) and every job detail page is rendered with Flask's test client and written as `<path>.html`, which Pages
 serves at the extensionless URL without a redirect. Also written: `404.html`, `robots.txt`,
-`sitemap.xml`, `static/`, the Google verification file at the root (plus a `_redirects` rewrite so its
+`sitemap.xml` (+ `sitemap-blog.xml`, `sitemap-pages.xml`, `sitemap-jobs.xml`), `static/`, the Google verification file at the root (plus a `_redirects` rewrite so its
 `.html` URL is not redirected), and the job feed in `data/jobs-<n>.json`. The build fails, leaving the
 previous `dist/` in place, if any internal link or sitemap URL does not resolve.
 
 The home page embeds the newest 50 jobs. "Load more" (or scrolling) and the filters read the JSON
 shards (`app/jobdata.py`: string tables + array rows; shard 0 holds 1,000 jobs, later shards 5,000).
-Filters run in the browser (`static/jobs.js`) with the same rules as the role and location pages:
-function terms match the function or the title, location terms match the location, and known names
-expand to aliases (`bangalore` also finds Bengaluru, `product manager` also finds "Product Management").
-Favorites are kept in the browser's localStorage.
+Search and filters run in the browser (`static/jobs.js`, a copy of `jobdata.filter_rows()`; tests run both
+and compare): keyword (title, company, team, role aliases), where (city aliases: `bangalore` = Bengaluru,
+`india`, `delhi ncr`), date posted, experience level (from the title), work mode (from the location),
+company and Fortune 500. Every filter is in the query string, so links can be shared. Dates are labelled
+relative to the visitor's clock: Posted (ATS publish date), Updated (old Greenhouse rows, `updated_at`)
+or Found (jobfinder rows: first seen by its scraper). Save / Applied / Hide and the last-visit time are
+kept in localStorage.
+
+Job detail pages (`/jobs/<slug>-<key>`, JobPosting JSON-LD, `sitemap-jobs.xml`) are written for up to
+`JOB_PAGE_CAP` (default 15,000) jobs: jobfinder and India PM rows first, then other India rows, then the
+newest jobs with a location Google accepts. The build stops if the site would pass 19,000 files
+(Cloudflare's free plan allows 20,000).
 
 `SITE_URL` sets the absolute URLs (canonical, og:url, sitemap, JSON-LD). It defaults to
 `https://$CF_PAGES_PROJECT.loan-book.workers.dev`; set it when a custom domain is attached.

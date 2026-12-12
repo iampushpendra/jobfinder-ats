@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_job_card.html" import job_card %}
 
 {% block title %}Fortune 500 Job Board — Live Tech Jobs from Greenhouse, Lever & Ashby{% endblock %}
 {% block meta_description %}Find live tech jobs at top companies. Every listing is sourced directly from Greenhouse, Lever, and Ashby ATS boards — no dead listings, no aggregators.{% endblock %}
@@ -6,24 +7,12 @@
 {% block og_title %}Fortune 500 Job Board — Live Tech Jobs{% endblock %}
 {% block og_description %}Find live tech jobs at top companies. Every listing is sourced directly from Greenhouse, Lever, and Ashby ATS boards.{% endblock %}
 
-{% block extra_head %}
-<script type="application/ld+json">
-{
-    "@context": "https://schema.org",
-    "@type": "JobPosting",
-    "name": "Live Tech Job Board",
-    "hiringOrganization": {
-        "@type": "Organization",
-        "name": "Fortune 500 Job Board"
-    }
-}
-</script>
-{% endblock %}
+{% block body_class %}home{% endblock %}
 
 {% block content %}
 <section class="hero">
     <h1>Good roles, straight from the source.</h1>
-    <p class="lede">Sourced live from Greenhouse, Lever, Ashby and Workday boards, plus the Amazon, Apple, Microsoft and Netflix careers sites. Every apply link opens the company's own posting — no aggregators, no dead listings.</p>
+    <p class="lede">Sourced live from Greenhouse, Lever, Ashby and Workday boards and the Amazon, Apple, Microsoft and Netflix careers sites, plus product roles in India from LinkedIn, Naukri and job boards. Rebuilt every night, so closed roles drop off.</p>
 
     <div class="stats-bar reveal">
         <div class="stat-cell">
@@ -40,12 +29,114 @@
         </div>
         <div class="stat-cell">
             <div class="stat-value accent" id="fav-count">0</div>
-            <div class="stat-label">Favorites</div>
+            <div class="stat-label">Saved</div>
         </div>
     </div>
 </section>
 
-<section class="browse-section reveal reveal-delay-1" aria-label="Browse by category">
+
+
+<section class="search-wrap" aria-label="Search jobs">
+    <form class="searchbar" id="searchForm" role="search" action="/" method="get">
+        <div class="search-fields">
+            <label class="search-field">
+                <span class="sr-only">What</span>
+                <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="m14 14 4 4"/></svg>
+                <input id="q" name="q" class="input" type="search" autocomplete="off" enterkeyhint="search"
+                       placeholder="Job title, skill or company">
+            </label>
+            <label class="search-field">
+                <span class="sr-only">Where</span>
+                <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s6-5.5 6-10a6 6 0 1 0-12 0c0 4.5 6 10 6 10Z"/><circle cx="10" cy="8" r="2"/></svg>
+                <input id="loc" name="loc" class="input" type="search" autocomplete="off" enterkeyhint="search"
+                       placeholder="City or remote">
+            </label>
+        </div>
+        <button class="btn btn-solid search-go" type="submit">Search</button>
+        <button class="btn btn-ghost filters-toggle" id="filtersBtn" type="button" aria-expanded="false" aria-controls="filterPanel">
+            Filters <span class="badge" id="filterCount" hidden>0</span>
+        </button>
+    </form>
+</section>
+
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+<section class="filter-panel" id="filterPanel" aria-label="Filters">
+    <div class="sheet-head">
+        <h2>Filters</h2>
+        <button class="act" id="sheetClose" type="button" aria-label="Close filters">✕</button>
+    </div>
+    <div class="filter-grid">
+        <label class="filter-group">
+            <span class="filter-label">Date posted</span>
+            <select id="posted" class="input">
+                <option value="">Any time</option>
+                {% for d in windows %}<option value="{{ d }}">{{ 'Last 24 hours' if d == 1 else 'Last %d days' % d }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="filter-group">
+            <span class="filter-label">Sort by</span>
+            <select id="sort" class="input">
+                <option value="recent">Most recent</option>
+                <option value="relevance">Relevance</option>
+            </select>
+        </label>
+        <label class="filter-group">
+            <span class="filter-label">Company</span>
+            <input id="co" class="input" type="search" list="companyList" autocomplete="off" placeholder="Any company">
+            <datalist id="companyList"></datalist>
+        </label>
+        <fieldset class="filter-group filter-wide">
+            <legend class="filter-label">Experience</legend>
+            <div class="toggles">
+                {% for key, label in levels %}<label class="toggle"><input type="checkbox" name="exp" value="{{ key }}"><span>{{ label }}</span></label>{% endfor %}
+            </div>
+        </fieldset>
+        <fieldset class="filter-group">
+            <legend class="filter-label">Work mode</legend>
+            <div class="toggles">
+                {% for key, label in modes %}<label class="toggle"><input type="checkbox" name="mode" value="{{ key }}"><span>{{ label }}</span></label>{% endfor %}
+            </div>
+        </fieldset>
+        <div class="filter-group">
+            <span class="filter-label">Employer</span>
+            <label class="check"><input type="checkbox" id="f500"> Fortune 500 only</label>
+        </div>
+    </div>
+    <div class="sheet-foot">
+        <button class="btn btn-ghost" id="sheetClear" type="button">Clear all</button>
+        <button class="btn btn-solid" id="sheetDone" type="button">Show results</button>
+    </div>
+</section>
+
+<div class="results-bar">
+    <p class="results-total" id="resultCount" aria-live="polite">{{ '{:,}'.format(feed.total) }} jobs</p>
+    <div class="views" role="group" aria-label="Your jobs">
+        <button type="button" class="chip-btn" data-view="new" aria-pressed="false" hidden>New since last visit <span class="n"></span></button>
+        <button type="button" class="chip-btn" data-view="saved" aria-pressed="false">Saved <span class="n"></span></button>
+        <button type="button" class="chip-btn" data-view="applied" aria-pressed="false" hidden>Applied <span class="n"></span></button>
+        <button type="button" class="chip-btn" data-view="hidden" aria-pressed="false" hidden>Hidden <span class="n"></span></button>
+        <button type="button" class="link-btn" id="clearFilters" hidden>Clear filters</button>
+        <button type="button" class="link-btn" data-share data-share-title="Jobs on Fortune 500 Job Board">Share this search</button>
+    </div>
+</div>
+<div class="company-chips" id="companyChips" aria-label="Top companies">
+    {% for name in feed.topCompanies %}<button type="button" class="chip-btn" data-co="{{ name }}" aria-pressed="false">{{ name }}</button>{% endfor %}
+</div>
+
+<section class="jobs" id="jobsList" aria-live="polite" aria-busy="false">
+    {% for job, v in cards %}{{ job_card(job, v) }}{% else %}
+    <div class="empty">
+        <p class="empty-title">No roles right now.</p>
+        <p class="empty-hint">The board is rebuilt every night; check back tomorrow.</p>
+    </div>
+    {% endfor %}
+</section>
+
+<div class="load-more" id="loadMoreWrap">
+    <button id="loadMore" class="btn btn-ghost" type="button">Load more</button>
+</div>
+
+<section class="browse-section browse-after" aria-label="Browse by category">
     <p class="browse-eyebrow">Browse by</p>
     <div class="browse-grid">
         <a class="browse-card" href="/roles/software-engineer">
@@ -86,65 +177,8 @@
         </a>
     </div>
 </section>
-
-<section class="controls reveal reveal-delay-2" aria-label="Filters">
-    <div class="fields">
-        <div class="field">
-            <label class="sr-only" for="filterFunction">Filter by function</label>
-            <input id="filterFunction" class="input" type="search" autocomplete="off"
-                   placeholder="Function — engineering, design, sales…">
-        </div>
-        <div class="field">
-            <label class="sr-only" for="filterLocation">Filter by location</label>
-            <input id="filterLocation" class="input" type="search" autocomplete="off"
-                   placeholder="Location — remote, London, New York…">
-        </div>
-    </div>
-    <label class="check">
-        <input type="checkbox" id="favoriteFilter">
-        Favorites only
-    </label>
-</section>
-
-<section class="jobs" id="jobsList" aria-live="polite" aria-busy="false">
-    {% for job in jobs %}
-    <article class="card job-card" data-id="{{ job.id }}">
-        <div class="card-top">
-            <div class="company">
-                <span class="monogram" aria-hidden="true">{{ (job.company or '?')|trim|first|upper }}</span>
-                <span class="company-name">{{ job.company }}</span>
-            </div>
-            {% if job.fortune500 %}<span class="pill pill-f500">Fortune 500</span>{% endif %}
-        </div>
-        <h2 class="job-title"><a href="{{ job.url }}" target="_blank" rel="noopener">{{ job.title }}</a></h2>
-        <div class="meta">
-            <span class="chip">{{ job.location }}</span>
-            {% if job.function %}<span class="chip">{{ job.function }}</span>{% endif %}
-            <span class="chip chip-source">{{ job.source }}</span>
-        </div>
-        <div class="card-foot">
-            <span class="host">{{ (job.url.split('/')[2] if '://' in job.url else '') | replace('www.', '', 1) }}</span>
-            <div class="card-actions">
-                <button class="fav-btn" type="button" aria-pressed="false" aria-label="Save to favorites">☆</button>
-                <a class="btn btn-solid" href="{{ job.url }}" target="_blank" rel="noopener">Apply <span class="btn-icon">↗</span></a>
-            </div>
-        </div>
-    </article>
-    {% else %}
-    <div class="empty">
-        <p class="empty-title">No roles right now.</p>
-        <p class="empty-hint">The board is rebuilt every night; check back tomorrow.</p>
-    </div>
-    {% endfor %}
-</section>
-
-<div class="load-more" id="loadMoreWrap" hidden>
-    <p class="results-count" id="resultsCount"></p>
-    <button id="loadMore" class="btn btn-ghost" type="button">Load more</button>
-</div>
 {% endblock %}
 
 {% block scripts %}
 <script>window.JOB_FEED = {{ feed | tojson }};</script>
-<script src="/static/jobs.js?v={{ feed.version }}" defer></script>
 {% endblock %}

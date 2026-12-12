@@ -3,8 +3,11 @@
 Production is a static build of this app (scripts/build_static.py) on Cloudflare
 Pages; `./start.sh` runs it locally against whatever jobs.db holds.
 """
+import hashlib
 import os
+import time
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 
 from flask import Flask, abort, jsonify, render_template, request, Response
 
@@ -14,6 +17,14 @@ from .jobdata import LOCATION_SLUGS, LOCATION_TERMS, ROLE_SLUGS, ROLE_TERMS
 POSTS_PER_PAGE = 20
 PAGE_LIST_LIMIT = 200     # server-rendered company/role/location/weekly lists
 WEEKLY_PAGES = 4          # weekly digests built: this week and the three before
+
+
+@lru_cache(maxsize=None)
+def asset_version(name):
+    """Content hash for /static/<name>?v=..., so a deploy never pairs new HTML with a cached old asset."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", name)
+    with open(path, "rb") as f:
+        return hashlib.sha1(f.read()).hexdigest()[:10]
 
 
 def site_url():
@@ -132,21 +143,53 @@ def create_app(test_config=None):
     if test_config:
         app.config.update(test_config)
 
+    stats_cache = {}
+
     def stats():
-        return sourcer.counts()
+        """sourcer.counts(), cached per database state (the static build renders ~15,000 pages)."""
+        path = sourcer.db_path()
+        stamp = (path, jobdata._db_stamp(path))
+        if stamp not in stats_cache:
+            stats_cache.clear()
+            stats_cache[stamp] = sourcer.counts()
+        return stats_cache[stamp]
 
     @app.context_processor
     def seo_context():
-        return {"site_url": site_url()}
+        return {"site_url": site_url(), "asset_v": asset_version}
+
+    def with_views(jobs, now=None):
+        """[(job, display fields)] for the job card macro."""
+        now = now or int(time.time())
+        paths = jobdata.detail_index()["paths"]
+        return [(j, jobdata.view(j, now, paths)) for j in jobs]
 
     @app.route("/")
     def index():
         s = stats()
         feed = dict(jobdata.manifest(), version=(s["last_sync"] or "0").replace(":", "").replace("+", ""),
                     pageSize=jobdata.HOME_PAGE_SIZE,
-                    roles=jobdata.ROLE_GROUPS, locations=jobdata.LOCATION_GROUPS)
-        return render_template("index.html", stats=s, feed=feed,
-                               jobs=sourcer.search_jobs(limit=jobdata.HOME_PAGE_SIZE))
+                    roles=jobdata.ROLE_GROUPS, locations=jobdata.LOCATION_GROUPS,
+                    levels=jobdata.LEVEL_RULES, topCompanies=jobdata.top_companies(counts=s),
+                    companyPages=jobdata.company_keys(), newHist=jobdata.new_histogram())
+        return render_template("index.html", stats=s, feed=feed, levels=jobdata.LEVELS, modes=jobdata.MODES,
+                               windows=jobdata.POSTED_WINDOWS,
+                               cards=with_views(sourcer.search_jobs(limit=jobdata.HOME_PAGE_SIZE)))
+
+    @app.route("/jobs/<slug>")
+    def job_page(slug):
+        index = jobdata.detail_index()
+        job = index["by_slug"].get(slug)
+        if not job:
+            abort(404)
+        now = int(time.time())
+        v = jobdata.view(job, now, index["paths"])
+        same_co, same_role = jobdata.similar(job, index)
+        ld = jobdata.job_posting_ld(job, v, now, site_url())
+        return render_template("pages/job.html", job=job, v=v, ld=ld, stats=stats(),
+                               description=jobdata.description(job, v),
+                               same_co=with_views(same_co, now), same_role=with_views(same_role, now),
+                               role_slug=job.get("_role"), role_name=ROLE_SLUGS.get(job.get("_role")))
 
     @app.route("/data/jobs-<int:n>.json")
     def job_shard(n):
@@ -193,7 +236,7 @@ def create_app(test_config=None):
         return render_template("pages/company.html",
                                company=cfg,
                                company_key=company_key,
-                               jobs=jobs,
+                               jobs=jobs, cards=with_views(jobs),
                                total=sourcer.count_jobs(company=cfg["name"]),
                                stats=stats())
 
@@ -207,7 +250,7 @@ def create_app(test_config=None):
         return render_template("pages/role.html",
                                role=role_title,
                                role_slug=role_slug,
-                               jobs=jobs,
+                               jobs=jobs, cards=with_views(jobs),
                                total=sourcer.count_jobs(function=terms),
                                stats=stats())
 
@@ -221,7 +264,7 @@ def create_app(test_config=None):
         return render_template("pages/location.html",
                                location=location,
                                loc_slug=loc_slug,
-                               jobs=jobs,
+                               jobs=jobs, cards=with_views(jobs),
                                total=sourcer.count_jobs(location=terms),
                                stats=stats())
 
@@ -289,7 +332,8 @@ def create_app(test_config=None):
         blog, pages = _split_paths()
         xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
         xml += '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-        for name, entries in (("sitemap-blog.xml", blog), ("sitemap-pages.xml", pages)):
+        for name, entries in (("sitemap-blog.xml", blog), ("sitemap-pages.xml", pages),
+                              ("sitemap-jobs.xml", job_entries())):
             dates = [d for _, d in entries if d]
             xml += f"  <sitemap><loc>{base}/{name}</loc>" + (f"<lastmod>{max(dates)}</lastmod>" if dates else "") + "</sitemap>\n"
         return Response(xml + "</sitemapindex>\n", mimetype="application/xml")
@@ -314,6 +358,16 @@ def create_app(test_config=None):
                "<description>Daily posts on who is hiring, built from live job listings.</description>"
                "<language>en</language>" + "".join(items) + "</channel></rss>\n")
         return Response(xml, mimetype="application/rss+xml")
+
+    def job_entries():
+        """Job detail pages, dated by their posting date (stable, so IndexNow only sends new ones)."""
+        index = jobdata.detail_index()
+        return [(index["paths"][j["id"]], (j.get("posted") or j.get("first_seen") or "")[:10] or None)
+                for j in index["jobs"]]
+
+    @app.route("/sitemap-jobs.xml")
+    def sitemap_jobs():
+        return _urlset(job_entries())
 
     @app.route("/sitemap-blog.xml")
     def sitemap_blog():
@@ -340,7 +394,7 @@ def create_app(test_config=None):
                                date_str=date_str,
                                week_start=week_start.strftime("%B %d, %Y"),
                                week_end=week_end.strftime("%B %d, %Y"),
-                               jobs=week_jobs,
+                               jobs=week_jobs, cards=with_views(week_jobs),
                                stats=stats())
 
     @app.errorhandler(404)

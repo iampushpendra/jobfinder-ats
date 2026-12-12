@@ -1,5 +1,41 @@
 # Changelog
 
+## 4.0.0 (2026-12-12)
+Job search that holds up next to Indeed, LinkedIn Jobs, Naukri, iimjobs and Wellfound, built mobile-first.
+- Every card shows when the job was posted, relative to the visitor's own clock ("Posted 3d ago", absolute date
+  on hover). The label is honest about what the date is: **Posted** (ATS publish date; Greenhouse now reads
+  `first_published`), **Updated** (Greenhouse rows from before this release, which hold `updated_at`),
+  **Found** (LinkedIn/Naukri/job-board rows: the day jobfinder first saw them). Workday only says "30+ days".
+  New `date_kind` column records which one a row has.
+- Search: a "what" box (title, company, team, with the role aliases) and a "where" box (city aliases, plus
+  India, Delhi NCR, Gurgaon, Bombay, Madras). Sort: relevance when a keyword is typed, else most recent.
+- Filters: date posted (24 hours / 3 / 7 / 30 days), experience level from the title (Intern/Entry, Mid,
+  Senior, Lead/Staff/Principal, Director+), work mode (Remote / Hybrid / On-site from the location text),
+  company (box + top-company chips that follow the results), Fortune 500 only. On phones they open in a
+  bottom sheet; the search bar sticks to the top.
+- Every filter is in the URL (`?q=&loc=&posted=7&exp=senior&mode=remote&co=&f500=1&sort=&view=`), so a
+  shared link opens the same view; back/forward work. "Share this search" uses the phone's share sheet.
+- Personal tracking in localStorage, no account: Save, Mark as applied, Hide (with Undo), views for
+  Saved / Applied / Hidden, and "New since your last visit".
+- Result count, "Clear filters", empty states per view, skeleton cards while shards load; filtered views
+  render as soon as the newest shards have enough matches and finish the count in the background.
+- Job detail pages `/jobs/<title-company>-<key>` for up to 15,000 jobs (`JOB_PAGE_CAP`; jobfinder and India
+  PM roles first, then other India roles, then the newest jobs whose location Google can use), with
+  schema.org JobPosting JSON-LD (datePosted, validThrough = build + 30 days, hiringOrganization, jobLocation
+  or TELECOMMUTE + applicantLocationRequirements, directApply false, salary in INR only where known),
+  "Apply on company site", Save/Applied/Share, more jobs at the company and similar roles. Listed in
+  `/sitemap-jobs.xml` (dated by posting date, so IndexNow only sends new pages). Cards link to the detail
+  page when there is one, else straight to the posting.
+- Experience ("5-8 yrs") and salary ("₹25-40 LPA") on cards and detail pages when `data/jobfinder.json`
+  carries `exp_min`/`exp_max`/`lpa_min`/`lpa_max` (new optional columns; nothing is shown without data).
+- Company names on cards link to the company page.
+- Removed JobPosting markup from the home, company and role pages (Google allows it only on a single
+  job's page; those blocks also lacked required fields).
+- Build fails if it would write more than 19,000 files (Cloudflare's free plan allows 20,000); link
+  checking now uses a file index, so 15,000 extra pages check in seconds.
+- `style.css` and `jobs.js` URLs carry a content hash, so a deploy never mixes new HTML with cached assets.
+- Shard format v2 adds posted/first-seen times, date kind, detail key and the optional numbers.
+
 ## 3.2.1 (2026-12-12)
 - Cloudflare Web Analytics beacon on every page (no cookies).
 
