@@ -274,7 +274,12 @@ CREATE TABLE IF NOT EXISTS jobs (
     fortune500 INTEGER NOT NULL DEFAULT 0,
     posted TEXT,
     first_seen TEXT NOT NULL,
-    last_seen TEXT NOT NULL
+    last_seen TEXT NOT NULL,
+    date_kind TEXT,
+    exp_min INTEGER,
+    exp_max INTEGER,
+    lpa_min REAL,
+    lpa_max REAL
 );
 CREATE INDEX IF NOT EXISTS jobs_company ON jobs(company);
 CREATE INDEX IF NOT EXISTS jobs_company_nocase ON jobs(company COLLATE NOCASE);
@@ -292,8 +297,11 @@ def _connect(path: str) -> sqlite3.Connection:
     # WAL lets readers (local dev server, the static build) read while a sync writes.
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
-    if "posted" not in {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}:
-        conn.execute("ALTER TABLE jobs ADD COLUMN posted TEXT")
+    have = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
+    for col, kind in (("posted", "TEXT"), ("date_kind", "TEXT"), ("exp_min", "INTEGER"),
+                      ("exp_max", "INTEGER"), ("lpa_min", "REAL"), ("lpa_max", "REAL")):
+        if col not in have:
+            conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} {kind}")
     return conn
 
 
@@ -323,6 +331,9 @@ def _job(row, cfg, source):
         "source": source,
         "fortune500": 1 if cfg.get("fortune500") else 0,
         "posted": _norm_iso(row.get("posted")),
+        # What `posted` means: "posted" (publish date), "updated" (last edit, Greenhouse
+        # boards that do not send first_published) or "found" (first seen by a scraper).
+        "date_kind": row.get("date_kind") or "posted",
     }
 
 
@@ -369,7 +380,9 @@ def fetch_greenhouse(cfg):
         "location": (j.get("location") or {}).get("name"),
         "function": ", ".join(d.get("name", "") for d in j.get("departments") or []),
         "url": j.get("absolute_url"),
-        "posted": j.get("updated_at"),
+        # first_published is the original posting date; updated_at changes on every edit.
+        "posted": j.get("first_published") or j.get("updated_at"),
+        "date_kind": "posted" if j.get("first_published") else "updated",
     }, cfg, "greenhouse") for j in data.get("jobs", [])[:MAX_JOBS_PER_COMPANY]]
 
 
@@ -569,6 +582,7 @@ def fetch_company(key: str, cfg: dict):
         j["function"] = j.get("function") or ""
         j["url"] = j.get("url") or ""
         j.setdefault("posted", None)
+        j.setdefault("date_kind", "posted")
         if j["title"] and j["url"]:
             unique.setdefault(j["id"], j)
     return list(unique.values())
@@ -581,12 +595,15 @@ def _protected_sources():
 
 def _save_company(conn, cfg, jobs, now):
     conn.executemany("""
-        INSERT INTO jobs (id, company, title, location, function, url, source, fortune500, posted, first_seen, last_seen)
-        VALUES (:id, :company, :title, :location, :function, :url, :source, :fortune500, :posted, :now, :now)
+        INSERT INTO jobs (id, company, title, location, function, url, source, fortune500, posted, date_kind,
+                          first_seen, last_seen)
+        VALUES (:id, :company, :title, :location, :function, :url, :source, :fortune500, :posted, :date_kind,
+                :now, :now)
         ON CONFLICT(id) DO UPDATE SET
             company = excluded.company, title = excluded.title, location = excluded.location,
             function = excluded.function, url = excluded.url, source = excluded.source,
-            fortune500 = excluded.fortune500, posted = excluded.posted, last_seen = excluded.last_seen
+            fortune500 = excluded.fortune500, posted = excluded.posted, date_kind = excluded.date_kind,
+            last_seen = excluded.last_seen
     """, [dict(j, now=now) for j in jobs])
     # Postings gone from the board are no longer listed.
     conn.execute("CREATE TEMP TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY)")
@@ -671,14 +688,27 @@ def load_external(conn, now, path=None) -> int:
     marks = ",".join("?" * len(protected))
     conn.execute(f"DELETE FROM jobs WHERE source NOT IN ({marks})", protected)
     conn.executemany("""
-        INSERT OR REPLACE INTO jobs (id, company, title, location, function, url, source, fortune500, posted, first_seen, last_seen)
-        VALUES (:id, :company, :title, :location, :function, :url, :source, 0, :posted, :posted, :now)
+        INSERT OR REPLACE INTO jobs (id, company, title, location, function, url, source, fortune500, posted,
+                                     date_kind, first_seen, last_seen, exp_min, exp_max, lpa_min, lpa_max)
+        VALUES (:id, :company, :title, :location, :function, :url, :source, 0, :posted, 'found', :posted, :now,
+                :exp_min, :exp_max, :lpa_min, :lpa_max)
     """, [{"id": j["id"], "company": j.get("company") or "Unknown", "title": j["title"],
            "location": j.get("location") or "Location not specified",
            "function": j.get("function") or "", "url": j["url"], "source": j.get("source") or "jobfinder",
-           "posted": j.get("posted") or now, "now": now} for j in jobs
+           # jobfinder's `posted` is the day its scraper first saw the job, not a publish date.
+           "posted": j.get("posted") or now, "now": now,
+           **{k: _num(j.get(k)) for k in ("exp_min", "exp_max", "lpa_min", "lpa_max")}} for j in jobs
           if (j.get("source") or "jobfinder") not in protected])
     return len(jobs)
+
+
+def _num(value):
+    """Optional experience/salary numbers from the export: a positive number or None."""
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    return (int(n) if n == int(n) else n) if n > 0 else None
 
 
 def counts(path=None) -> dict:
@@ -741,8 +771,9 @@ def _filters(function="", location="", ids=None, company="", posted_from="", pos
 def search_jobs(function="", location="", ids=None, path=None, company="",
                 posted_from="", posted_to="", limit=None, offset=0):
     where, params = _filters(function, location, ids, company, posted_from, posted_to)
-    sql = ("SELECT id, company, title, location, function, url, source, fortune500, posted "
-           "FROM jobs" + where + " ORDER BY posted DESC, company, title")
+    sql = ("SELECT id, company, title, location, function, url, source, fortune500, posted, first_seen, "
+           "date_kind, exp_min, exp_max, lpa_min, lpa_max "
+           "FROM jobs" + where + " ORDER BY COALESCE(posted, first_seen) DESC, company, title")
     if limit is not None:
         sql += " LIMIT ? OFFSET ?"
         params += [int(limit), int(offset)]
@@ -752,8 +783,16 @@ def search_jobs(function="", location="", ids=None, path=None, company="",
     return [{
         "id": r[0], "company": r[1], "title": r[2], "location": r[3],
         "function": r[4], "url": r[5], "source": r[6], "fortune500": bool(r[7]),
-        "posted": r[8],
+        "posted": r[8], "first_seen": r[9], "date_kind": r[10] or _default_kind(r[6]),
+        "exp_min": r[11], "exp_max": r[12], "lpa_min": r[13], "lpa_max": r[14],
     } for r in rows]
+
+
+def _default_kind(source):
+    """date_kind for rows saved before the column existed."""
+    if source == "greenhouse":
+        return "updated"  # these rows hold updated_at
+    return "posted" if source in FETCHERS else "found"
 
 
 def count_jobs(function="", location="", ids=None, path=None, company="",
