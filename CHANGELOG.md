@@ -21,9 +21,12 @@ Job search that holds up next to Indeed, LinkedIn Jobs, Naukri, iimjobs and Well
   render as soon as the newest shards have enough matches and finish the count in the background.
 - Job detail pages `/jobs/<title-company>-<key>` for up to 15,000 jobs (`JOB_PAGE_CAP`; jobfinder and India
   PM roles first, then other India roles, then the newest jobs whose location Google can use), with
-  schema.org JobPosting JSON-LD (datePosted, validThrough = build + 30 days, hiringOrganization, jobLocation
-  or TELECOMMUTE + applicantLocationRequirements, directApply false, salary in INR only where known),
-  "Apply on company site", Save/Applied/Share, more jobs at the company and similar roles. Listed in
+  schema.org JobPosting JSON-LD (datePosted, validThrough = datePosted + 30 days, hiringOrganization,
+  jobLocation or TELECOMMUTE + applicantLocationRequirements, directApply false, salary in INR only where
+  known), "Apply on company site", Save/Applied/Share and links to the company and role pages. Detail
+  pages are byte-identical from one nightly build to the next unless the job changed (no sync time, no
+  build date, absolute dates relabelled by jobs.js, no lists of other jobs), so a deploy uploads only new
+  and changed pages. Listed in
   `/sitemap-jobs.xml` (dated by posting date, so IndexNow only sends new pages). Cards link to the detail
   page when there is one, else straight to the posting.
 - Experience ("5-8 yrs") and salary ("₹25-40 LPA") on cards and detail pages when `data/jobfinder.json`

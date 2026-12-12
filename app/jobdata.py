@@ -38,7 +38,7 @@ SHARD_VERSION = 2
 # site needs a few hundred. scripts/build_static.py fails if the total would pass
 # its own limit.
 JOB_PAGE_CAP = int(os.environ.get("JOB_PAGE_CAP", "15000"))
-VALID_DAYS = 30           # JobPosting validThrough: build date + this
+VALID_DAYS = 30           # JobPosting validThrough: datePosted + this
 
 # Substrings a role page matches in job titles or functions ("product manag" also
 # catches the "Product Management" function jobfinder rows carry).
@@ -450,6 +450,7 @@ def view(job, now, paths=None):
     lvl = level(job["title"])
     return {
         "ts": ts, "kind": kind, "label": date_label(kind, ts, now), "date": abs_date(ts),
+        "abs_label": f"{DATE_VERBS.get(kind, 'Posted')} {abs_date(ts)}" if ts else "",
         "iso": datetime.fromtimestamp(ts, tz=timezone.utc).date().isoformat() if ts else "",
         "level": lvl, "level_label": dict(LEVELS)[lvl], "mode": mode, "mode_label": dict(MODES).get(mode, ""),
         "exp": exp_text(job.get("exp_min"), job.get("exp_max")),
@@ -508,30 +509,19 @@ def detail_index(path=None, cap=None):
     ranked = sorted(jobs, key=_tier)[:cap]  # stable sort keeps newest first per tier
     selected_ids = {j["id"] for j in ranked}
     picked = [j for j in jobs if j["id"] in selected_ids]
-    paths, by_slug, by_company, by_role = {}, {}, {}, {}
+    paths, by_slug = {}, {}
     for j in picked:
         key = job_key(j["id"])
         p = detail_path(j["title"], j["company"], key)
         if p in by_slug:
             raise ValueError(f"detail page path collision: {p}")
         paths[j["id"]], by_slug[p[len("/jobs/"):]] = p, j
-        by_company.setdefault(j["company"], []).append(j)
-        role = next((slug for slug, terms in ROLE_TERMS.items()
-                     if any(t in (j["title"] or "").lower() for t in terms)), None)
-        j["_role"] = role
-        if role:
-            by_role.setdefault(role, []).append(j)
-    index = {"jobs": picked, "paths": paths, "by_slug": by_slug, "by_company": by_company, "by_role": by_role}
+        j["_role"] = next((slug for slug, terms in ROLE_TERMS.items()
+                           if any(t in (j["title"] or "").lower() for t in terms)), None)
+    index = {"jobs": picked, "paths": paths, "by_slug": by_slug}
     _INDEX_CACHE.clear()
     _INDEX_CACHE[stamp] = index
     return index
-
-
-def similar(job, index, limit=4):
-    """Up to `limit` newer-first jobs at the same company, then up to `limit` in the same role elsewhere."""
-    same_co = [j for j in index["by_company"].get(job["company"], []) if j["id"] != job["id"]][:limit]
-    same_role = [j for j in index["by_role"].get(job.get("_role"), []) if j["company"] != job["company"]][:limit]
-    return same_co, same_role
 
 
 def description(job, v):
@@ -548,11 +538,12 @@ def description(job, v):
     return text
 
 
-def job_posting_ld(job, v, now, base_url):
+def job_posting_ld(job, v, base_url):
     """schema.org JobPosting for a detail page, or None if a required field is missing.
 
-    Follows Google's guidelines: only facts we have; validThrough is the build
-    date + VALID_DAYS (pages are rebuilt nightly and removed when the job goes).
+    Follows Google's guidelines: only facts we have. Depends only on the job, never on the
+    build date, so detail pages stay byte-identical between nightly builds; validThrough is
+    datePosted + VALID_DAYS (the page is removed when the job leaves its board).
     """
     where = job_location_ld(job["title"], job["location"])
     if not where or not v["ts"]:
@@ -566,7 +557,7 @@ def job_posting_ld(job, v, now, base_url):
         "title": job["title"],
         "description": f"<p>{_html_escape(description(job, v))}</p>",
         "datePosted": datetime.fromtimestamp(posted, tz=timezone.utc).isoformat(timespec="seconds"),
-        "validThrough": (datetime.fromtimestamp(now, tz=timezone.utc) + timedelta(days=VALID_DAYS))
+        "validThrough": (datetime.fromtimestamp(posted, tz=timezone.utc) + timedelta(days=VALID_DAYS))
         .isoformat(timespec="seconds"),
         "hiringOrganization": {"@type": "Organization", "name": job["company"]},
         "directApply": False,

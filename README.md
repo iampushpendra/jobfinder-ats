@@ -48,7 +48,8 @@ kept in localStorage.
 
 Job detail pages (`/jobs/<slug>-<key>`, JobPosting JSON-LD, `sitemap-jobs.xml`) are written for up to
 `JOB_PAGE_CAP` (default 15,000) jobs: jobfinder and India PM rows first, then other India rows, then the
-newest jobs with a location Google accepts. The build stops if the site would pass 19,000 files
+newest jobs with a location Google accepts. Nothing on a detail page depends on the build date or on
+other jobs, so the nightly deploy uploads only new and changed pages. The build stops if the site would pass 19,000 files
 (Cloudflare's free plan allows 20,000).
 
 `SITE_URL` sets the absolute URLs (canonical, og:url, sitemap, JSON-LD). It defaults to

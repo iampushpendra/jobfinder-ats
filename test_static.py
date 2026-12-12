@@ -43,6 +43,7 @@ EXTERNAL = {"jobs": [  # jobfinder rows: date = first seen by its scraper; some 
      "lpa_min": 12.5, "lpa_max": None},
 ]}
 NOW = 1796904000  # 2026-12-10T12:00:00Z
+BUILD_NOW = 1797076800  # 2026-12-12T12:00:00Z
 CRITERIA = [
     {}, {"q": "product manager"}, {"q": "Product-Manager", "loc": "bangalore"}, {"loc": "bengaluru"},
     {"q": "fakeco"}, {"q": "other engineer"}, {"q": "engineer", "sort": "recent"}, {"q": "design"},
@@ -88,7 +89,9 @@ class StaticBuildTest(unittest.TestCase):
         companies = {"fakeco": {"name": "FakeCo", "ats": "fake", "slug": "fakeco"},
                      "other": {"name": "Other Inc", "ats": "fake", "slug": "other"}}
         sourcer.sync(companies=companies, path=cls.db)
-        cls.dist = build_static.build(cls.tmp / "dist", today=date(2026, 12, 12))
+        cls.last_sync = sourcer.counts(cls.db)["last_sync"]
+        with mock.patch("time.time", return_value=BUILD_NOW):
+            cls.dist = build_static.build(cls.tmp / "dist", today=date(2026, 12, 12))
 
     @classmethod
     def tearDownClass(cls):
@@ -318,6 +321,7 @@ class StaticBuildTest(unittest.TestCase):
                 self.assertTrue(ld.get(field), (stem, field))
             self.assertIs(ld["directApply"], False)
             self.assertGreater(ld["validThrough"], ld["datePosted"])
+            self.assertEqual(jobdata.to_ts(ld["validThrough"]) - jobdata.to_ts(ld["datePosted"]), 30 * 86400)
             self.assertEqual(ld["url"], f"{SITE}/jobs/{stem}")
             if ld.get("jobLocationType") == "TELECOMMUTE":
                 self.assertTrue(ld["applicantLocationRequirements"], stem)
@@ -357,6 +361,29 @@ class StaticBuildTest(unittest.TestCase):
         self.assertEqual({loc[len(SITE) + len("/jobs/"):] for loc in locs},
                          {f.stem for f in (self.dist / "jobs").glob("*.html")})
         self.assertIn("<lastmod>2026-12-09</lastmod>", (self.dist / "sitemap-jobs.xml").read_text())
+
+    def test_detail_pages_are_byte_identical_a_day_later(self):
+        """Nightly rebuilds re-upload only new/changed job pages: nothing in them depends on the build."""
+        conn = sourcer._connect(self.db)
+        conn.execute("UPDATE meta SET value = '2026-12-13T21:30:00+00:00' WHERE key = 'last_sync'")
+        conn.commit()
+        conn.close()
+        try:
+            with mock.patch("time.time", return_value=BUILD_NOW + 86400):
+                later = build_static.build(self.tmp / "dist-later", today=date(2026, 12, 13))
+        finally:
+            conn = sourcer._connect(self.db)
+            conn.execute("UPDATE meta SET value = ? WHERE key = 'last_sync'", (self.last_sync,))
+            conn.commit()
+            conn.close()
+        before = {f.name: f.read_bytes() for f in (self.dist / "jobs").glob("*.html")}
+        after = {f.name: f.read_bytes() for f in (later / "jobs").glob("*.html")}
+        self.assertEqual(set(before), set(after))
+        self.assertEqual([n for n in before if before[n] != after[n]], [])
+        self.assertNotEqual((self.dist / "index.html").read_bytes(), (later / "index.html").read_bytes())
+        page = next(iter(before.values())).decode()
+        self.assertNotIn("Last synced", page)
+        self.assertNotIn(" ago<", page)           # absolute date server-side; jobs.js adds "3d ago"
 
     def test_build_fails_loudly_over_the_file_cap(self):
         with mock.patch.object(build_static, "MAX_FILES", 100):

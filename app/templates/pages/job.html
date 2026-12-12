@@ -1,15 +1,16 @@
 {% extends "base.html" %}
-{% from "_job_card.html" import job_card %}
 
 {% block title %}{{ job.title }} at {{ job.company }}{% if job.location and job.location != 'Location not specified' %} — {{ job.location }}{% endif %}{% endblock %}
 {% block meta_description %}{{ description }}{% endblock %}
 {% block meta_keywords %}{{ job.title }}, {{ job.company }} jobs, {{ job.company }} careers{% endblock %}
 {% block og_title %}{{ job.title }} at {{ job.company }}{% endblock %}
-{% block og_description %}{{ [job.location, v.exp, v.salary, v.label] | select | join(' · ') }}{% endblock %}
+{% block og_description %}{{ [job.location, v.exp, v.salary, v.abs_label] | select | join(' · ') }}{% endblock %}
 
 {% block extra_head %}
 {% if ld %}<script type="application/ld+json">{{ ld | tojson }}</script>{% endif %}
 {% endblock %}
+
+{% block footer_sync %}{% endblock %}
 
 {% block content %}
 <article class="content-page job-detail" data-id="{{ job.id }}" data-seen="{{ v.first_seen }}">
@@ -34,7 +35,7 @@
         <span class="chip">{{ v.level_label }}</span>
         {% if v.exp %}<span class="chip chip-strong">{{ v.exp }}</span>{% endif %}
         {% if v.salary %}<span class="chip chip-strong">{{ v.salary }}</span>{% endif %}
-        {% if v.ts %}<time class="chip posted" data-ts="{{ v.ts }}" data-kind="{{ v.kind }}" datetime="{{ v.iso }}" title="{{ v.date }}">{{ v.label }}</time>{% endif %}
+        {% if v.ts %}<time class="chip posted" data-ts="{{ v.ts }}" data-kind="{{ v.kind }}" datetime="{{ v.iso }}" title="{{ v.date }}">{{ v.abs_label }}</time>{% endif %}
     </div>
 
     <div class="detail-actions">
@@ -60,18 +61,6 @@
         </dl>
     </section>
 
-    {% if same_co %}
-    <section class="related-jobs">
-        <h2>More at {{ job.company }}</h2>
-        <div class="jobs jobs-compact">{% for j, jv in same_co %}{{ job_card(j, jv, 'h3') }}{% endfor %}</div>
-    </section>
-    {% endif %}
-    {% if same_role %}
-    <section class="related-jobs">
-        <h2>Similar {{ role_name }} jobs</h2>
-        <div class="jobs jobs-compact">{% for j, jv in same_role %}{{ job_card(j, jv, 'h3') }}{% endfor %}</div>
-    </section>
-    {% endif %}
 
     <section class="related-links">
         <h2>Keep looking</h2>

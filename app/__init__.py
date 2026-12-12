@@ -184,11 +184,11 @@ def create_app(test_config=None):
             abort(404)
         now = int(time.time())
         v = jobdata.view(job, now, index["paths"])
-        same_co, same_role = jobdata.similar(job, index)
-        ld = jobdata.job_posting_ld(job, v, now, site_url())
-        return render_template("pages/job.html", job=job, v=v, ld=ld, stats=stats(),
+        # Byte-stable night to night unless the job changes: no sync time, no build date, no
+        # relative dates, no lists of other jobs (wrangler then uploads only new/changed pages).
+        ld = jobdata.job_posting_ld(job, v, site_url())
+        return render_template("pages/job.html", job=job, v=v, ld=ld,
                                description=jobdata.description(job, v),
-                               same_co=with_views(same_co, now), same_role=with_views(same_role, now),
                                role_slug=job.get("_role"), role_name=ROLE_SLUGS.get(job.get("_role")))
 
     @app.route("/data/jobs-<int:n>.json")

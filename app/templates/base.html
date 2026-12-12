@@ -75,7 +75,7 @@
                 <a href="/sitemap.xml">Sitemap</a>
             </div>
             <span class="footer-source">Sources: Greenhouse · Lever · Ashby · Workday · company careers sites</span>
-            <span>Last synced <span id="lastSync">{{ stats.last_sync or 'never' }}</span> · rebuilt nightly</span>
+            {% block footer_sync %}<span>Last synced <span id="lastSync">{{ stats.last_sync or 'never' }}</span> · rebuilt nightly</span>{% endblock %}
         </div>
     </footer>
 
