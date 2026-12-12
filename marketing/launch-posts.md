@@ -29,7 +29,7 @@ Body: I run a script every night that collects PM openings from LinkedIn, Naukri
 What this week looks like:
 - Bengaluru: 442 open roles from 268 companies. Amazon has the most (33), then Nielsen, Google.
 - Seniority: 45% senior, 35% mid-level, 18% lead/principal, only 1% associate or entry.
-- AI PM: 98 roles, up from almost nothing a year ago.
+- AI PM: 98 open roles.
 
 Full breakdown with links to apply directly: https://fortune500-jobs.loan-book.workers.dev/blog/product-manager-jobs-in-bengaluru-december-2026
 
