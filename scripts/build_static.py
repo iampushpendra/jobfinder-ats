@@ -70,7 +70,8 @@ def build(out, today=None):
         write(tmp, page_file(path), get(path))
     write(tmp, "404.html", get("/__no_such_page__", 404))
     write(tmp, "robots.txt", get("/robots.txt"))
-    write(tmp, "sitemap.xml", get("/sitemap.xml"))
+    for name in ("sitemap.xml", "sitemap-blog.xml", "sitemap-pages.xml"):
+        write(tmp, name, get(f"/{name}"))
 
     shards, manifest = jobdata.shards(), jobdata.manifest()
     if [len(s["j"]) for s in shards] != manifest["shards"]:
@@ -132,10 +133,9 @@ def internal_links(dist):
                 link = link[len(base):] or "/"
             if link.startswith("/") and not link.startswith("//"):
                 yield f.relative_to(dist), link
-    sitemap = dist / "sitemap.xml"
-    if sitemap.exists():
+    for sitemap in sorted(dist.glob("sitemap*.xml")):
         for loc in LOC_RE.findall(sitemap.read_text()):
-            yield Path("sitemap.xml"), (loc[len(base):] or "/") if loc.startswith(base) else loc
+            yield sitemap.relative_to(dist), (loc[len(base):] or "/") if loc.startswith(base) else loc
 
 
 def check(dist):

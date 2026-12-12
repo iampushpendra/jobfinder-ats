@@ -325,9 +325,17 @@ class AppTest(unittest.TestCase):
         self.assertIn("Remote", body)
 
     def test_sitemap(self):
-        body = self.client.get("/sitemap.xml").get_data(as_text=True)
-        self.assertIn("<urlset", body)
-        self.assertIn("/blog/apply-direct-greenhouse-linkedin", body)
+        index = self.client.get("/sitemap.xml").get_data(as_text=True)
+        self.assertIn("<sitemapindex", index)
+        self.assertIn("/sitemap-blog.xml</loc>", index)
+        self.assertIn("/sitemap-pages.xml</loc>", index)
+        blog = self.client.get("/sitemap-blog.xml").get_data(as_text=True)
+        self.assertIn("<urlset", blog)
+        self.assertIn("/blog/apply-direct-greenhouse-linkedin", blog)
+        self.assertNotIn("/companies/", blog)
+        pages = self.client.get("/sitemap-pages.xml").get_data(as_text=True)
+        self.assertIn("/companies/", pages)
+        self.assertNotIn("/blog/", pages)
 
     def test_robots_txt(self):
         body = self.client.get("/robots.txt").get_data(as_text=True)
@@ -431,7 +439,7 @@ class BlogRoutesTest(unittest.TestCase):
 
     def test_sitemap_lists_markdown_posts_with_lastmod(self):
         write_post(self.dir, "2026-12-12", "pm-jobs-in-pune-december-2026", "pm-city:pune")
-        body = self.client.get("/sitemap.xml").get_data(as_text=True)
+        body = self.client.get("/sitemap-blog.xml").get_data(as_text=True)
         self.assertIn("<loc>https://fortune500-jobs.loan-book.workers.dev/blog/pm-jobs-in-pune-december-2026</loc>"
                       "<lastmod>2026-12-12</lastmod>", body)
         self.assertIn("/blog/stripe-careers-application-guide</loc><lastmod>2026-11-05</lastmod>", body)

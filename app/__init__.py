@@ -266,16 +266,41 @@ def create_app(test_config=None):
         return Response(f"User-agent: *\nAllow: /\nSitemap: {site_url()}/sitemap.xml\n",
                         mimetype="text/plain")
 
-    @app.route("/sitemap.xml")
-    def sitemap():
+    def _urlset(entries):
         base = site_url()
         xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
         xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        for path, lastmod in entries:
+            xml += f"  <url><loc>{base}{path}</loc>" + (f"<lastmod>{lastmod}</lastmod>" if lastmod else "") + "</url>\n"
+        return Response(xml + "</urlset>\n", mimetype="application/xml")
+
+    def _split_paths():
+        """(blog entries, other entries). Job pages change every nightly sync, so they carry its date."""
+        synced = (stats()["last_sync"] or "")[:10] or None
+        blog, pages = [], []
         for path, lastmod in site_paths():
-            loc = base + (path if path != "/" else "/")
-            xml += f"  <url><loc>{loc}</loc>" + (f"<lastmod>{lastmod}</lastmod>" if lastmod else "") + "</url>\n"
-        xml += "</urlset>\n"
-        return Response(xml, mimetype="application/xml")
+            (blog if path.startswith("/blog") else pages).append((path, lastmod or synced))
+        return blog, pages
+
+    @app.route("/sitemap.xml")
+    def sitemap():
+        """Sitemap index: blog posts and the rest are separate so Search Console reports them apart."""
+        base = site_url()
+        blog, pages = _split_paths()
+        xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
+        xml += '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        for name, entries in (("sitemap-blog.xml", blog), ("sitemap-pages.xml", pages)):
+            dates = [d for _, d in entries if d]
+            xml += f"  <sitemap><loc>{base}/{name}</loc>" + (f"<lastmod>{max(dates)}</lastmod>" if dates else "") + "</sitemap>\n"
+        return Response(xml + "</sitemapindex>\n", mimetype="application/xml")
+
+    @app.route("/sitemap-blog.xml")
+    def sitemap_blog():
+        return _urlset(_split_paths()[0])
+
+    @app.route("/sitemap-pages.xml")
+    def sitemap_pages():
+        return _urlset(_split_paths()[1])
 
     # ── Weekly Digest ───────────────────────────────────────────────
 

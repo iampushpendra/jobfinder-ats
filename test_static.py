@@ -75,7 +75,10 @@ class StaticBuildTest(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_every_sitemap_url_has_a_file(self):
-        locs = build_static.LOC_RE.findall((self.dist / "sitemap.xml").read_text())
+        index = build_static.LOC_RE.findall((self.dist / "sitemap.xml").read_text())
+        self.assertEqual(index, [SITE + "/sitemap-blog.xml", SITE + "/sitemap-pages.xml"])
+        locs = [loc for name in ("sitemap-blog.xml", "sitemap-pages.xml")
+                for loc in build_static.LOC_RE.findall((self.dist / name).read_text())]
         self.assertGreater(len(locs), 150)
         for loc in locs:
             self.assertTrue(loc.startswith(SITE), loc)
