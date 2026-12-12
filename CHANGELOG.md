@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.0.0 (2026-12-12)
+- Hosting moved from Render to Cloudflare Pages as a static site (project `fortune500-jobs`), rebuilt and
+  deployed every night from this Mac. Render never auto-deployed and wiped its disk on every wake, so the
+  board was empty or partial and each cold start needed a 6-11 min sync.
+- `scripts/build_static.py` freezes every page with Flask's test client into `dist/` (`<path>.html`,
+  404.html, robots.txt, sitemap.xml, static assets, the Google verification file at the root with a
+  `_redirects` rewrite), fails on any broken internal link or sitemap URL, and has a `--serve` preview
+  that follows Pages' URL rules.
+- Home page: the newest 50 jobs are in the HTML; "Load more", infinite scroll and filters read static
+  JSON shards (`data/jobs-<n>.json`, string tables + array rows, small first shard) and filter in the
+  browser with the role/location alias rules (Bangalore = Bengaluru, "product manager" matches
+  "Product Management"). Favorites are stored in localStorage.
+- `scripts/nightly.sh` replaces `scripts/daily_blog.sh`: one sync into a DB kept between nights, the
+  day's blog posts from that DB (`daily_blog.py --db`), commit + push of the posts, static build, and
+  `wrangler pages deploy` (creates the project if missing). launchd job renamed to
+  `com.pushpendra.jobfinder-nightly`.
+- Blog index pages moved from `/blog?page=N` to `/blog/page/N`; weekly digests for the last four weeks
+  and `/sourcer` are now in the sitemap. `SITE_URL` defaults to `https://$CF_PAGES_PROJECT.pages.dev`.
+- Removed: `render.yaml`, `Procfile`, `Dockerfile`, gunicorn, the background sync thread, `/api/sync`, `/api/jobs`,
+  `/api/stats`, `/api/companies`, `/api/toggle-favorite`, `/api/email-jobs` (and the "Email favorites"
+  button), the `/admin/ai` content generator and its OpenRouter prompt helpers, and the demo jobs.
+
 ## 2.3.0 (2026-12-12)
 - Coverage: ~126 verified Greenhouse boards (up from 18), a Workday fetcher (public CXS endpoint) with ~80
   verified large US employers, and Amazon, Apple, Microsoft and Netflix careers-site APIs (US postings).

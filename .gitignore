@@ -1,6 +1,11 @@
 *.db
+*.db-*
+*.db.lock
 
 *.log
 __pycache__
 .venv/
 logs/
+dist/
+dist.tmp/
+.DS_Store

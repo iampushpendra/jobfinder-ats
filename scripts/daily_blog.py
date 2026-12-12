@@ -19,6 +19,7 @@ Topic picking:
     python3 scripts/daily_blog.py                # write today's posts into content/blog
     python3 scripts/daily_blog.py --plan         # show what would be written
     python3 scripts/daily_blog.py --publish      # write, then commit + push on master
+    python3 scripts/daily_blog.py --db jobs.db   # use an already-synced DB (the nightly run does)
 """
 import argparse
 import json
@@ -516,8 +517,10 @@ def write_posts(picked, today, out_dir, use_llm=True):
 
 # ── Data + publishing ───────────────────────────────────────────────
 
-def load_jobs(sync=True):
-    """Fresh sync (ATS boards + data/jobfinder.json) into a throwaway DB, or read JOBS_DB as is."""
+def load_jobs(sync=True, db=None):
+    """Read an already-synced DB (db, or JOBS_DB with sync=False), else sync into a throwaway DB."""
+    if db:
+        return sourcer.search_jobs(path=db)
     if not sync:
         return sourcer.search_jobs()
     with tempfile.TemporaryDirectory() as tmp:
@@ -565,13 +568,14 @@ def main(argv=None):
     p.add_argument("--cooldown-days", type=int, default=30, help="don't repeat a topic within this many days")
     p.add_argument("--date", type=date.fromisoformat, default=date.today())
     p.add_argument("--out", default=blog.DEFAULT_DIR, help="posts directory (default content/blog)")
+    p.add_argument("--db", help="read jobs from this synced SQLite DB (no sync); scripts/nightly.sh uses it")
     p.add_argument("--no-sync", action="store_true", help="use JOBS_DB as is instead of a fresh sync")
     p.add_argument("--no-llm", action="store_true", help="deterministic intros only")
     p.add_argument("--plan", action="store_true", help="print the plan, write nothing")
     p.add_argument("--publish", action="store_true", help="commit + push the posts on master")
     a = p.parse_args(argv)
 
-    jobs = load_jobs(sync=not a.no_sync)
+    jobs = load_jobs(sync=not a.no_sync, db=a.db)
     print(f"{a.date}: {len(jobs)} jobs in store; LLM "
           f"{'off' if a.no_llm else 'on' if os.environ.get('OPENROUTER_API_KEY') else 'unavailable (no key)'}")
     picked, skipped = plan(jobs, a.date, published(a.out), a.target, a.min_jobs, a.cooldown_days)

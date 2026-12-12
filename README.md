@@ -1,37 +1,90 @@
 # jobfinder-ats
 
-Current version: **2.3.0** (2026-12-12), see [CHANGELOG.md](CHANGELOG.md).
+Current version: **3.0.0** (2026-12-12), see [CHANGELOG.md](CHANGELOG.md).
 
-Flask job board (deployed on Render as `fortune-500-job-board`). Jobs come from two places:
+Job board for Fortune 500 and top tech companies, published as a **static site on Cloudflare Pages**
+(project `fortune500-jobs`, https://fortune500-jobs.pages.dev). This Mac rebuilds and deploys it every
+night; there is no server. The Flask app in `app/` renders the pages, both for local development and for
+the static build.
+
+Jobs come from two places:
 
 - Public job-board APIs, fetched by `app/sourcer.py`: ~126 Greenhouse boards, Lever, Ashby,
   ~80 Workday tenants (public CXS search endpoint), and the Amazon, Apple, Microsoft and Netflix
   careers-site APIs (US postings). Meta and Google are not sourced (no permitted public JSON API).
 - `data/jobfinder.json`, the daily export from the `jobfinder` project (LinkedIn, Naukri, job boards).
-  `jobfinder/publish.py` rewrites and pushes it after each 22:00 run; Render redeploys on push.
+  `jobfinder/publish.py` rewrites and pushes it after each 22:00 run; the nightly sync loads it.
 
-The sync runs in a background thread at app start (and every hour once data is older than
-`SYNC_MAX_AGE_HOURS`, default 12); a file lock lets only one gunicorn worker sync. Boards are saved
-as they finish, so pages serve partial data during the first sync after a deploy. Tunables (env):
-`MAX_JOBS_PER_COMPANY` (default 500), `SYNC_WORKERS` (default 8), `SYNC_MAX_AGE_HOURS`, `AUTO_SYNC=0` to disable.
+Tunables (env): `MAX_JOBS_PER_COMPANY` (default 500), `SYNC_WORKERS` (default 8).
 
-Run locally: `./start.sh`. Manual sync: `python3 -m app.sourcer`. Tests: `python3 -m pytest test_app.py`.
+## Local development
+
+    python3 -m app.sourcer          # sync into ./jobs.db (6-11 min)
+    ./start.sh                      # Flask on http://localhost:8080
+    python3 -m pytest -q            # tests (no network; the static-build filter test needs node)
+
+## Static build
+
+    JOBS_DB=jobs.db python3 scripts/build_static.py            # writes dist/
+    python3 scripts/build_static.py --serve 8000               # preview dist/ with Pages' URL rules
+
+Every page in `app.site_paths()` (home, about, sourcer, blog index pages and posts, company, role,
+location and weekly pages) is rendered with Flask's test client and written as `<path>.html`, which Pages
+serves at the extensionless URL without a redirect. Also written: `404.html`, `robots.txt`,
+`sitemap.xml`, `static/`, the Google verification file at the root (plus a `_redirects` rewrite so its
+`.html` URL is not redirected), and the job feed in `data/jobs-<n>.json`. The build fails, leaving the
+previous `dist/` in place, if any internal link or sitemap URL does not resolve.
+
+The home page embeds the newest 50 jobs. "Load more" (or scrolling) and the filters read the JSON
+shards (`app/jobdata.py`: string tables + array rows; shard 0 holds 1,000 jobs, later shards 5,000).
+Filters run in the browser (`static/jobs.js`) with the same rules as the role and location pages:
+function terms match the function or the title, location terms match the location, and known names
+expand to aliases (`bangalore` also finds Bengaluru, `product manager` also finds "Product Management").
+Favorites are kept in the browser's localStorage.
+
+`SITE_URL` sets the absolute URLs (canonical, og:url, sitemap, JSON-LD). It defaults to
+`https://$CF_PAGES_PROJECT.pages.dev`; set it when a custom domain is attached.
+
+## Nightly pipeline
+
+`scripts/nightly.sh`, run by launchd at 22:30 (`scripts/com.pushpendra.jobfinder-nightly.plist`, wrapped in
+`caffeinate -i`):
+
+1. waits for jobfinder's 22:00 run, then `git pull --ff-only` (picks up its `data/jobfinder.json` push);
+2. one full sync into `~/.local/share/jobfinder-ats/jobs.db` (kept between nights, so first-seen dates
+   survive and a board that fails tonight keeps yesterday's rows); stops if fewer than `NIGHTLY_MIN_JOBS`
+   (default 1000) jobs;
+3. writes the day's blog posts from that DB and commits + pushes `content/blog` on master
+   (`scripts/daily_blog.py --db ... --publish`; a failure here only skips the posts);
+4. builds `dist/` and deploys it: `npx -y wrangler@4 pages deploy dist --project-name fortune500-jobs
+   --branch main` (creates the project on first run). Pages deploys are atomic; any failure exits
+   nonzero and the previous deploy stays live.
+
+Log: `logs/nightly.log`. Settings go in `~/.config/jobfinder-ats/env` (chmod 600, never committed):
+
+    CLOUDFLARE_API_TOKEN=...     # token with Account > Cloudflare Pages > Edit
+    CLOUDFLARE_ACCOUNT_ID=...
+    CF_PAGES_PROJECT=fortune500-jobs   # optional
+    SITE_URL=https://...               # optional, custom domain
+    OPENROUTER_API_KEY=...             # optional, LLM-written post intros
+
+Without a token, wrangler uses its own login (`npx wrangler@4 login`). Install the schedule:
+
+    cp scripts/com.pushpendra.jobfinder-nightly.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.pushpendra.jobfinder-nightly.plist
+
+Run once by hand: `scripts/nightly.sh` (`NIGHTLY_NO_DEPLOY=1` builds without deploying).
 
 ## Hiring-data blog
 
 `scripts/daily_blog.py` writes up to 10 posts a day into `content/blog/YYYY-MM-DD-<slug>.md`, each built
-from the jobs in the store at that moment (counts, who is hiring, seniority/team mix, latest openings).
-Topics that are thin (< 5 jobs), published in the last 30 days, or near-duplicates of another post are
-skipped, so some days produce fewer than 10. An OpenRouter model writes the intro when
-`OPENROUTER_API_KEY` is set (numbers it did not get are rejected); otherwise a template intro is used.
+from the jobs in the store (counts, who is hiring, seniority/team mix, latest openings). Topics that are
+thin (< 5 jobs), published in the last 30 days, or near-duplicates of another post are skipped. An
+OpenRouter model writes the intro when `OPENROUTER_API_KEY` is set (numbers it did not get are
+rejected); otherwise a template intro is used.
 
-    python3 scripts/daily_blog.py --plan        # show today's picks
-    python3 scripts/daily_blog.py               # write them
-    python3 scripts/daily_blog.py --publish     # write, commit content/blog, push master (fast-forward only)
+    python3 scripts/daily_blog.py --db jobs.db --plan     # show today's picks
+    python3 scripts/daily_blog.py --db jobs.db            # write them
+    python3 scripts/daily_blog.py --db jobs.db --publish  # write, commit content/blog, push master (fast-forward only)
 
-Daily schedule (22:30, after jobfinder publishes): `scripts/daily_blog.sh` via launchd.
-Put the key in `~/.config/jobfinder-ats/env` as `OPENROUTER_API_KEY=...` (optional), then:
-
-    mkdir -p logs
-    cp scripts/com.pushpendra.jobfinder-blog.plist ~/Library/LaunchAgents/
-    launchctl load ~/Library/LaunchAgents/com.pushpendra.jobfinder-blog.plist
+Without `--db` it syncs into a throwaway DB first.

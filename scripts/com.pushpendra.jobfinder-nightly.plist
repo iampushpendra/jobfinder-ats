@@ -3,15 +3,16 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.pushpendra.jobfinder-blog</string>
+    <string>com.pushpendra.jobfinder-nightly</string>
 
-    <!-- caffeinate -i: this Mac idle-sleeps after a minute, which would freeze the run mid-way. -->
+    <!-- Sync, blog posts, static build and Cloudflare Pages deploy (scripts/nightly.sh).
+         caffeinate -i: this Mac idle-sleeps after a minute, which would freeze the run mid-way. -->
     <key>ProgramArguments</key>
     <array>
         <string>/usr/bin/caffeinate</string>
         <string>-i</string>
         <string>/bin/zsh</string>
-        <string>/Users/pushpendrasingh/projects/jobfinder-ats/scripts/daily_blog.sh</string>
+        <string>/Users/pushpendrasingh/projects/jobfinder-ats/scripts/nightly.sh</string>
     </array>
 
     <key>WorkingDirectory</key>
@@ -26,9 +27,9 @@
     </dict>
 
     <key>StandardOutPath</key>
-    <string>/Users/pushpendrasingh/projects/jobfinder-ats/logs/launchd-blog.out.log</string>
+    <string>/Users/pushpendrasingh/projects/jobfinder-ats/logs/launchd-nightly.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/pushpendrasingh/projects/jobfinder-ats/logs/launchd-blog.err.log</string>
+    <string>/Users/pushpendrasingh/projects/jobfinder-ats/logs/launchd-nightly.err.log</string>
 
     <key>RunAtLoad</key>
     <false/>
