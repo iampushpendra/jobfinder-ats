@@ -4,10 +4,10 @@
 {% block meta_description %}Hiring data from live job listings: who is hiring product managers and tech talent, by city, company and seniority, plus company guides and job search tips.{% endblock %}
 {% block og_title %}Fortune 500 Job Board Blog{% endblock %}
 {% block og_description %}Hiring data from live job listings, company guides, and career advice for landing roles at top tech companies.{% endblock %}
-{% block canonical %}{{ site_url }}/blog{% if page > 1 %}?page={{ page }}{% endif %}{% endblock %}
+{% block canonical %}{{ site_url }}/blog{% if page > 1 %}/page/{{ page }}{% endif %}{% endblock %}
 {% block extra_head %}
-    {% if page > 1 %}<link rel="prev" href="{{ site_url }}/blog{% if page > 2 %}?page={{ page - 1 }}{% endif %}">{% endif %}
-    {% if page < pages %}<link rel="next" href="{{ site_url }}/blog?page={{ page + 1 }}">{% endif %}
+    {% if page > 1 %}<link rel="prev" href="{{ site_url }}/blog{% if page > 2 %}/page/{{ page - 1 }}{% endif %}">{% endif %}
+    {% if page < pages %}<link rel="next" href="{{ site_url }}/blog/page/{{ page + 1 }}">{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -33,9 +33,9 @@
 
     {% if pages > 1 %}
     <nav class="pagination" aria-label="Blog pages">
-        {% if page > 1 %}<a class="btn btn-ghost btn-sm" rel="prev" href="/blog{% if page > 2 %}?page={{ page - 1 }}{% endif %}">← Newer</a>{% endif %}
+        {% if page > 1 %}<a class="btn btn-ghost btn-sm" rel="prev" href="/blog{% if page > 2 %}/page/{{ page - 1 }}{% endif %}">← Newer</a>{% endif %}
         <span>Page {{ page }} of {{ pages }}</span>
-        {% if page < pages %}<a class="btn btn-ghost btn-sm" rel="next" href="/blog?page={{ page + 1 }}">Older →</a>{% endif %}
+        {% if page < pages %}<a class="btn btn-ghost btn-sm" rel="next" href="/blog/page/{{ page + 1 }}">Older →</a>{% endif %}
     </nav>
     {% endif %}
 </article>

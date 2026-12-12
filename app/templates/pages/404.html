@@ -2,6 +2,8 @@
 
 {% block title %}Page Not Found — Fortune 500 Job Board{% endblock %}
 {% block meta_description %}Sorry, that page doesn't exist. Browse live tech jobs from top companies instead.{% endblock %}
+{% block canonical %}{{ site_url }}/{% endblock %}
+{% block extra_head %}<meta name="robots" content="noindex">{% endblock %}
 
 {% block content %}
 <article class="content-page empty-state">

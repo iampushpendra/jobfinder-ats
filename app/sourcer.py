@@ -13,7 +13,6 @@ import fcntl
 import json
 import os
 import sqlite3
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
@@ -26,10 +25,9 @@ import requests
 # stop paging once they reach it.
 MAX_JOBS_PER_COMPANY = int(os.environ.get("MAX_JOBS_PER_COMPANY", "500"))
 SYNC_WORKERS = int(os.environ.get("SYNC_WORKERS", "8"))  # boards fetched at once
-SYNC_MAX_AGE_HOURS = float(os.environ.get("SYNC_MAX_AGE_HOURS", "12"))
 TIMEOUT = 20
 PAGE_DELAY = 0.2  # seconds between pages of one board; cfg["page_delay"] overrides
-USER_AGENT = "jobfinder-ats/2.2 (+https://fortune-500-job-board.onrender.com)"
+USER_AGENT = "jobfinder-ats/3.0 (+https://github.com/iampushpendra/jobfinder-ats)"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DB = os.path.join(ROOT, "jobs.db")
@@ -291,7 +289,7 @@ def db_path() -> str:
 
 def _connect(path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=30)
-    # WAL lets requests read while the background sync writes.
+    # WAL lets readers (local dev server, the static build) read while a sync writes.
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
     if "posted" not in {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}:
@@ -615,16 +613,11 @@ def _sync_lock(path):
         f.close()
 
 
-def sync_running(path=None) -> bool:
-    with _sync_lock(path or db_path()) as got:
-        return not got
-
-
 def sync(companies=None, path=None):
     """Fetch every board and upsert into SQLite. Failed boards keep their old rows.
 
-    Rows are written as each board finishes, so the site fills up while a long
-    sync runs. Returns counts(), or None if another process is already syncing.
+    Rows are written as each board finishes. Returns counts(), or None if
+    another process is already syncing this DB.
     """
     full = companies is None
     companies = COMPANIES if full else companies
@@ -665,44 +658,6 @@ def sync(companies=None, path=None):
         conn.commit()
         conn.close()
     return counts(path)
-
-
-def sync_due(path=None) -> bool:
-    row = None
-    conn = _connect(path or db_path())
-    try:
-        row = conn.execute("SELECT value FROM meta WHERE key = 'last_sync'").fetchone()
-    finally:
-        conn.close()
-    if not row:
-        return True
-    age = datetime.now(timezone.utc) - datetime.fromisoformat(row[0])
-    return age > timedelta(hours=SYNC_MAX_AGE_HOURS)
-
-
-def start_background_sync(force=False, loop=False, path=None, interval=3600):
-    """Run sync() in a daemon thread so requests never wait on it.
-
-    Every gunicorn worker may call this; the file lock lets only one sync run.
-    With loop=True the thread re-checks every `interval` seconds and re-syncs
-    once the data is older than SYNC_MAX_AGE_HOURS.
-    """
-    def run():
-        first = True
-        while True:
-            try:
-                if (force and first) or sync_due(path):
-                    sync(path=path)
-            except Exception as e:  # never kill the worker over a sync
-                print(f"background sync failed: {e}")
-            first = False
-            if not loop:
-                return
-            time.sleep(interval)
-
-    t = threading.Thread(target=run, name="job-sync", daemon=True)
-    t.start()
-    return t
 
 
 def load_external(conn, now, path=None) -> int:
@@ -751,7 +706,6 @@ def counts(path=None) -> dict:
         "by_source": by_source,
         "by_company": by_company,
         "last_sync": meta.get("last_sync"),
-        "syncing": sync_running(path),
     }
 
 

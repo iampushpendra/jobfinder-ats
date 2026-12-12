@@ -106,11 +106,36 @@
     </label>
 </section>
 
-<section class="jobs" id="jobsList" aria-live="polite" aria-busy="true">
-    <div class="card skeleton" aria-hidden="true"></div>
-    <div class="card skeleton" aria-hidden="true"></div>
-    <div class="card skeleton" aria-hidden="true"></div>
-    <div class="card skeleton" aria-hidden="true"></div>
+<section class="jobs" id="jobsList" aria-live="polite" aria-busy="false">
+    {% for job in jobs %}
+    <article class="card job-card" data-id="{{ job.id }}">
+        <div class="card-top">
+            <div class="company">
+                <span class="monogram" aria-hidden="true">{{ (job.company or '?')|trim|first|upper }}</span>
+                <span class="company-name">{{ job.company }}</span>
+            </div>
+            {% if job.fortune500 %}<span class="pill pill-f500">Fortune 500</span>{% endif %}
+        </div>
+        <h2 class="job-title"><a href="{{ job.url }}" target="_blank" rel="noopener">{{ job.title }}</a></h2>
+        <div class="meta">
+            <span class="chip">{{ job.location }}</span>
+            {% if job.function %}<span class="chip">{{ job.function }}</span>{% endif %}
+            <span class="chip chip-source">{{ job.source }}</span>
+        </div>
+        <div class="card-foot">
+            <span class="host">{{ (job.url.split('/')[2] if '://' in job.url else '') | replace('www.', '', 1) }}</span>
+            <div class="card-actions">
+                <button class="fav-btn" type="button" aria-pressed="false" aria-label="Save to favorites">☆</button>
+                <a class="btn btn-solid" href="{{ job.url }}" target="_blank" rel="noopener">Apply <span class="btn-icon">↗</span></a>
+            </div>
+        </div>
+    </article>
+    {% else %}
+    <div class="empty">
+        <p class="empty-title">No roles right now.</p>
+        <p class="empty-hint">The board is rebuilt every night; check back tomorrow.</p>
+    </div>
+    {% endfor %}
 </section>
 
 <div class="load-more" id="loadMoreWrap" hidden>
@@ -120,184 +145,6 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
-    let favorites = {{ favorites | tojson }};
-
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (
-        {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]
-    ));
-    const fmt = n => Number(n || 0).toLocaleString('en-US');
-    const host = url => {
-        try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
-    };
-
-    const PAGE_SIZE = 50;
-    let loaded = 0;      // jobs rendered for the current filters
-    let requestSeq = 0;  // drops responses for filters the user has since changed
-
-    // append=false starts over (filters changed); append=true loads the next page.
-    async function fetchJobs(append = false) {
-        const seq = ++requestSeq;
-        const offset = append ? loaded : 0;
-        const params = new URLSearchParams({
-            function: document.getElementById('filterFunction').value.trim(),
-            location: document.getElementById('filterLocation').value.trim(),
-            favorite: document.getElementById('favoriteFilter').checked ? 'true' : 'false',
-            limit: PAGE_SIZE,
-            offset
-        });
-        const more = document.getElementById('loadMore');
-        more.disabled = true;
-        try {
-            const res = await fetch(`/api/jobs?${params}`);
-            const data = await res.json();
-            if (seq !== requestSeq) return;
-            renderJobs(data.jobs, append);
-            loaded = offset + data.jobs.length;
-            renderPager(data.total, data.has_more);
-        } finally {
-            if (seq === requestSeq) more.disabled = false;
-        }
-    }
-
-    function renderPager(total, hasMore) {
-        const wrap = document.getElementById('loadMoreWrap');
-        wrap.hidden = !total;
-        document.getElementById('resultsCount').textContent =
-            `Showing ${fmt(loaded)} of ${fmt(total)} roles`;
-        document.getElementById('loadMore').hidden = !hasMore;
-    }
-
-    let debounceTimer;
-    function fetchJobsSoon() {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => fetchJobs(), 250);
-    }
-
-    function renderJobs(jobs, append) {
-        const container = document.getElementById('jobsList');
-        container.setAttribute('aria-busy', 'false');
-
-        if (!append && (!jobs || !jobs.length)) {
-            container.innerHTML = `
-                <div class="empty">
-                    <p class="empty-title">No roles match those filters.</p>
-                    <p class="empty-hint">Try a broader function or location.</p>
-                </div>`;
-            return;
-        }
-
-        const html = jobs.map(job => {
-            const isFav = favorites.includes(job.id);
-            const initial = (job.company || '?').trim().charAt(0).toUpperCase();
-            return `
-                <article class="card job-card${isFav ? ' is-fav' : ''}" data-id="${esc(job.id)}">
-                    <div class="card-top">
-                        <div class="company">
-                            <span class="monogram" aria-hidden="true">${esc(initial)}</span>
-                            <span class="company-name">${esc(job.company)}</span>
-                        </div>
-                        ${job.fortune500 ? '<span class="pill pill-f500">Fortune 500</span>' : ''}
-                    </div>
-
-                    <h2 class="job-title">
-                        <a href="${esc(job.url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
-                    </h2>
-
-                    <div class="meta">
-                        <span class="chip">${esc(job.location)}</span>
-                        ${job.function ? `<span class="chip">${esc(job.function)}</span>` : ''}
-                        <span class="chip chip-source">${esc(job.source)}</span>
-                    </div>
-
-                    <div class="card-foot">
-                        <span class="host">${esc(host(job.url))}</span>
-                        <div class="card-actions">
-                            <button class="fav-btn" type="button"
-                                    aria-pressed="${isFav}"
-                                    aria-label="${isFav ? 'Remove from favorites' : 'Save to favorites'}">
-                                ${isFav ? '★' : '☆'}
-                            </button>
-                            <a class="btn btn-solid" href="${esc(job.url)}" target="_blank" rel="noopener">Apply <span class="btn-icon">↗</span></a>
-                        </div>
-                    </div>
-                </article>`;
-        }).join('');
-        if (append) container.insertAdjacentHTML('beforeend', html);
-        else container.innerHTML = html;
-    }
-
-    async function toggleFavorite(jobId) {
-        const res = await fetch('/api/toggle-favorite', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ job_id: jobId })
-        });
-        const data = await res.json();
-        if (data.error) return;
-
-        favorites = data.favorites;
-        const card = document.querySelector(`.job-card[data-id="${CSS.escape(jobId)}"]`);
-        if (card) {
-            card.classList.toggle('is-fav', data.favorite);
-            const btn = card.querySelector('.fav-btn');
-            btn.textContent = data.favorite ? '★' : '☆';
-            btn.setAttribute('aria-pressed', String(data.favorite));
-            btn.setAttribute('aria-label', data.favorite ? 'Remove from favorites' : 'Save to favorites');
-        }
-        renderFavoritesBadge();
-    }
-
-    function renderFavoritesBadge() {
-        document.getElementById('fav-count').textContent = fmt(favorites.length);
-    }
-
-    async function emailFavorites() {
-        if (!favorites.length) return;
-        const res = await fetch('/api/email-jobs', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ job_ids: favorites })
-        });
-        const data = await res.json();
-        if (data.mailto) window.location.href = data.mailto;
-    }
-
-    async function loadStats() {
-        const res = await fetch('/api/stats');
-        const s = await res.json();
-        document.getElementById('stat-total').textContent = fmt(s.total);
-        document.getElementById('stat-companies').textContent = fmt(s.companies);
-        document.getElementById('stat-f500').textContent = fmt(s.fortune500_jobs);
-        document.getElementById('lastSync').textContent = s.last_sync || 'never';
-    }
-
-    async function refreshJobs() {
-        const btn = document.getElementById('syncBtn');
-        btn.disabled = true;
-        btn.textContent = 'Syncing…';
-        await fetch('/api/sync', {method: 'POST'});
-        await Promise.all([fetchJobs(), loadStats()]);
-        btn.disabled = false;
-        btn.innerHTML = 'Refresh <span class="btn-icon">↻</span>';
-    }
-
-    document.getElementById('jobsList').addEventListener('click', e => {
-        const btn = e.target.closest('.fav-btn');
-        if (!btn) return;
-        const card = btn.closest('.job-card');
-        if (card) toggleFavorite(card.dataset.id);
-    });
-
-    document.getElementById('filterFunction').addEventListener('input', fetchJobsSoon);
-    document.getElementById('filterLocation').addEventListener('input', fetchJobsSoon);
-    document.getElementById('favoriteFilter').addEventListener('change', () => { fetchJobs(); });
-    document.getElementById('loadMore').addEventListener('click', () => { fetchJobs(true); });
-    document.getElementById('syncBtn').addEventListener('click', refreshJobs);
-    document.getElementById('emailFavorites').addEventListener('click', emailFavorites);
-
-    renderFavoritesBadge();
-    fetchJobs();
-    loadStats();
-</script>
+<script>window.JOB_FEED = {{ feed | tojson }};</script>
+<script src="/static/jobs.js?v={{ feed.version }}" defer></script>
 {% endblock %}

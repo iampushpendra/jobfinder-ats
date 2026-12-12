@@ -11,11 +11,12 @@ from unittest import mock
 
 TMP = tempfile.mkdtemp()
 os.environ["JOBS_DB"] = os.path.join(TMP, "test_jobs.db")
-os.environ["AUTO_SYNC"] = "0"
+os.environ.pop("SITE_URL", None)
+os.environ.pop("CF_PAGES_PROJECT", None)
 os.environ["BLOG_DIR"] = os.path.join(TMP, "blog")  # keep committed posts out of the tests
 os.environ.pop("OPENROUTER_API_KEY", None)
 
-from app import blog, create_app, sourcer  # noqa: E402  (env must be set first)
+from app import blog, create_app, jobdata, sourcer  # noqa: E402  (env must be set first)
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
 import daily_blog  # noqa: E402
@@ -41,6 +42,22 @@ def fake_posts(cfg):
 def setUpModule():
     sourcer.FETCHERS["fake"] = fake_posts
     sourcer.sync(companies=FAKE_COMPANIES)
+
+
+def alias_rows(cfg):
+    return [
+        dict(fake_posts(cfg)[0], id="201", title="Senior PM", function="Product Management", location="Bangalore, KA"),
+        dict(fake_posts(cfg)[0], id="202", title="Group Product Manager", function="", location="Bengaluru, Karnataka, India"),
+        dict(fake_posts(cfg)[0], id="203", title="Staff Engineer", function="Engineering", location="Pune"),
+    ]
+
+
+def alias_db():
+    """A store with PM jobs in Bangalore/Bengaluru and an engineer in Pune."""
+    path = os.path.join(TMP, "aliases.db")
+    with mock.patch.dict(sourcer.FETCHERS, {"fake": alias_rows}):
+        sourcer.sync(companies=FAKE_COMPANIES, path=path)
+    return path
 
 
 class SourcerTest(unittest.TestCase):
@@ -106,23 +123,8 @@ class SourcerTest(unittest.TestCase):
         other = os.path.join(TMP, "locked.db")
         with sourcer._sync_lock(other) as got:
             self.assertTrue(got)
-            self.assertTrue(sourcer.sync_running(other))
             self.assertIsNone(sourcer.sync(companies=FAKE_COMPANIES, path=other))
-        self.assertFalse(sourcer.sync_running(other))
         self.assertEqual(sourcer.sync(companies=FAKE_COMPANIES, path=other)["total"], 2)
-
-    def test_background_sync_runs_off_thread_only_when_due(self):
-        other = os.path.join(TMP, "bg.db")
-        with mock.patch.object(sourcer, "COMPANIES", FAKE_COMPANIES):
-            self.assertTrue(sourcer.sync_due(other))
-            sourcer.start_background_sync(path=other).join(10)
-            self.assertEqual(sourcer.counts(other)["total"], 2)
-            self.assertFalse(sourcer.sync_due(other))
-            with mock.patch.object(sourcer, "sync") as sync:
-                sourcer.start_background_sync(path=other).join(10)
-                sync.assert_not_called()
-                sourcer.start_background_sync(path=other, force=True).join(10)
-                sync.assert_called_once()
 
 
 class Resp:
@@ -241,39 +243,33 @@ class AppTest(unittest.TestCase):
         self.app = create_app()
         self.client = self.app.test_client()
 
-    def test_index_renders(self):
+    def test_index_embeds_first_page_and_feed(self):
         body = self.client.get("/").get_data(as_text=True)
-        self.assertIn("let favorites = [];", body)
         self.assertIn("Fortune 500 roles", body)
+        self.assertIn('data-id="101"', body)            # first page is in the HTML
+        self.assertIn("https://boards.example/102", body)
+        self.assertIn("window.JOB_FEED = ", body)
+        self.assertIn('"shards": [2]', body)
+        self.assertIn('src="/static/jobs.js', body)
+        for gone in ("/api/", "/admin/ai", "emailFavorites", "syncBtn"):
+            self.assertNotIn(gone, body)
 
-    def test_static_css_is_served(self):
+    def test_static_assets_are_served(self):
         self.assertEqual(self.client.get("/static/style.css").status_code, 200)
+        self.assertEqual(self.client.get("/static/jobs.js").status_code, 200)
 
-    def test_jobs_come_from_store(self):
-        data = self.client.get("/api/jobs").get_json()
-        self.assertEqual(data["count"], 2)
-        self.assertTrue(all(j["url"].startswith("https://") for j in data["jobs"]))
-        self.assertEqual(self.client.get("/api/jobs?function=design").get_json()["count"], 1)
+    def test_job_shard_route(self):
+        shard = self.client.get("/data/jobs-0.json").get_json()
+        self.assertEqual(sorted(j["id"] for j in jobdata.decode(shard)), ["101", "102"])
+        self.assertEqual(self.client.get("/data/jobs-1.json").status_code, 404)
 
-    def test_jobs_are_paginated(self):
-        first = self.client.get("/api/jobs?limit=1").get_json()
-        self.assertEqual((first["count"], first["total"], first["has_more"]), (1, 2, True))
-        second = self.client.get("/api/jobs?limit=1&offset=1").get_json()
-        self.assertEqual((second["count"], second["has_more"]), (1, False))
-        self.assertNotEqual(first["jobs"][0]["id"], second["jobs"][0]["id"])
-        clamped = self.client.get("/api/jobs?limit=100000&offset=-5").get_json()
-        self.assertEqual((clamped["limit"], clamped["offset"]), (200, 0))
-        self.assertEqual(self.client.get("/api/jobs?limit=abc").get_json()["limit"], 50)
+    def test_server_only_routes_are_gone(self):
+        for method, path in (("post", "/api/sync"), ("get", "/api/jobs"), ("post", "/api/email-jobs"),
+                             ("post", "/api/toggle-favorite"), ("get", "/admin/ai")):
+            self.assertEqual(getattr(self.client, method)(path).status_code, 404, path)
 
     def test_role_and_location_pages_match_aliases(self):
-        other = os.path.join(TMP, "aliases.db")
-        rows = lambda cfg: [
-            dict(fake_posts(cfg)[0], id="201", title="Senior PM", function="Product Management", location="Bangalore, KA"),
-            dict(fake_posts(cfg)[0], id="202", title="Group Product Manager", function="", location="Bengaluru, Karnataka, India"),
-            dict(fake_posts(cfg)[0], id="203", title="Staff Engineer", function="Engineering", location="Pune"),
-        ]
-        with mock.patch.dict(sourcer.FETCHERS, {"fake": rows}):
-            sourcer.sync(companies=FAKE_COMPANIES, path=other)
+        other = alias_db()
         with mock.patch.dict(os.environ, {"JOBS_DB": other}):
             pm = self.client.get("/roles/product-manager").get_data(as_text=True)
             blr = self.client.get("/locations/bengaluru").get_data(as_text=True)
@@ -281,23 +277,15 @@ class AppTest(unittest.TestCase):
         self.assertIn("2 open roles", blr)
         self.assertNotIn("Staff Engineer", blr)
 
-    def test_function_filter_matches_titles(self):
-        self.assertEqual(self.client.get("/api/jobs?function=staff").get_json()["total"], 1)
-
-    def test_sync_endpoint_starts_background_sync(self):
-        with mock.patch.object(sourcer, "start_background_sync") as start:
-            resp = self.client.post("/api/sync")
-        self.assertEqual(resp.status_code, 202)
-        self.assertTrue(resp.get_json()["started"])
-        start.assert_called_once_with(force=True)
-
-    def test_app_start_does_not_sync_inline(self):
-        with mock.patch.object(sourcer, "start_background_sync") as start, \
-                mock.patch.object(sourcer, "sync") as sync:
-            with mock.patch.dict(os.environ, {"AUTO_SYNC": "1"}):
-                create_app()
-        start.assert_called_once_with(loop=True)
-        sync.assert_not_called()
+    def test_home_filters_use_role_and_city_aliases(self):
+        other = alias_db()
+        ids = lambda **kw: sorted(j["id"] for j in jobdata.filter_jobs(path=other, **kw))
+        self.assertEqual(ids(location="bangalore"), ["201", "202"])
+        self.assertEqual(ids(location="Bengaluru"), ["201", "202"])
+        self.assertEqual(ids(function="product manager"), ["201", "202"])
+        self.assertEqual(ids(function="Product-Manager", location="bangalore"), ["201", "202"])
+        self.assertEqual(ids(function="staff"), ["203"])       # titles match too
+        self.assertEqual(ids(function="engineering", location="pune"), ["203"])
 
     def test_sourcer_dashboard(self):
         resp = self.client.get("/sourcer")  # fresh deploy: no configured board has rows yet
@@ -307,31 +295,6 @@ class AppTest(unittest.TestCase):
     def test_weekly_digest(self):
         self.assertEqual(self.client.get("/weekly/2026-12-07").status_code, 200)
         self.assertEqual(self.client.get("/weekly/not-a-date").status_code, 404)
-
-    def test_demo_jobs_still_work(self):
-        self.assertEqual(self.client.get("/api/jobs?demo=true").get_json()["count"], 7)
-
-    def test_toggle_favorite_and_filter(self):
-        first = self.client.post("/api/toggle-favorite", json={"job_id": 101}).get_json()
-        self.assertEqual(first["favorite"], True)
-        self.assertEqual(first["favorites"], ["101"])
-        self.assertEqual(self.client.get("/api/jobs?favorite=true").get_json()["count"], 1)
-
-        second = self.client.post("/api/toggle-favorite", json={"job_id": "101"}).get_json()
-        self.assertEqual(second["favorite"], False)
-        self.assertEqual(second["favorites"], [])
-
-    def test_email_links_to_job_ids(self):
-        self.client.post("/api/toggle-favorite", json={"job_id": "101"})
-        data = self.client.post("/api/email-jobs", json={"job_ids": ["101"]}).get_json()
-        self.assertEqual(data["jobs"], 1)
-        self.assertTrue(data["mailto"].startswith("mailto:?subject=Job%20Recommendations"))
-        self.assertIn("https://boards.example/101", data["mailto"].replace("%3A", ":").replace("%2F", "/"))
-
-    def test_stats_endpoint(self):
-        s = self.client.get("/api/stats").get_json()
-        self.assertEqual(s["total"], 2)
-        self.assertEqual(s["fortune500_jobs"], 2)
 
     def test_about_page(self):
         body = self.client.get("/about").get_data(as_text=True)
@@ -436,7 +399,7 @@ class BlogRoutesTest(unittest.TestCase):
         body = self.client.get("/blog/pm-jobs-in-pune-december-2026").get_data(as_text=True)
         self.assertIn("<title>PM Jobs in Pune</title>", body)
         self.assertIn('content="PM Jobs in Pune description"', body)
-        self.assertIn('<link rel="canonical" href="https://fortune-500-job-board.onrender.com/blog/'
+        self.assertIn('<link rel="canonical" href="https://fortune500-jobs.pages.dev/blog/'
                       'pm-jobs-in-pune-december-2026">', body)
         self.assertIn('<meta property="og:type" content="article">', body)
         self.assertIn('"@type": "Article"', body)
@@ -457,17 +420,19 @@ class BlogRoutesTest(unittest.TestCase):
         self.assertIn("Post number 24", first)        # newest first
         self.assertNotIn("Post number 0<", first)
         self.assertIn("Page 1 of 2", first)
-        second = self.client.get("/blog?page=2").get_data(as_text=True)
+        second = self.client.get("/blog/page/2").get_data(as_text=True)
         self.assertIn("Post number 0", second)
         self.assertIn("Job Search Tips", second)       # hand-written posts are older
-        self.assertIn('<link rel="canonical" href="https://fortune-500-job-board.onrender.com/blog?page=2">',
+        self.assertIn('<link rel="canonical" href="https://fortune500-jobs.pages.dev/blog/page/2">',
                       second)
-        self.assertEqual(self.client.get("/blog?page=3").status_code, 404)
+        self.assertEqual(self.client.get("/blog/page/3").status_code, 404)
+        self.assertEqual(self.client.get("/blog/page/1").status_code, 404)  # page 1 is /blog
+        self.assertIn('href="/blog/page/2"', first)
 
     def test_sitemap_lists_markdown_posts_with_lastmod(self):
         write_post(self.dir, "2026-12-12", "pm-jobs-in-pune-december-2026", "pm-city:pune")
         body = self.client.get("/sitemap.xml").get_data(as_text=True)
-        self.assertIn("<loc>https://fortune-500-job-board.onrender.com/blog/pm-jobs-in-pune-december-2026</loc>"
+        self.assertIn("<loc>https://fortune500-jobs.pages.dev/blog/pm-jobs-in-pune-december-2026</loc>"
                       "<lastmod>2026-12-12</lastmod>", body)
         self.assertIn("/blog/stripe-careers-application-guide</loc><lastmod>2026-11-05</lastmod>", body)
 

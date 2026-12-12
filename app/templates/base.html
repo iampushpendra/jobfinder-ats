@@ -53,11 +53,8 @@
             </a>
             <nav class="header-actions">
                 <a href="/sourcer" class="btn btn-ghost btn-sm">Live Data</a>
-                <a href="/blog" class="btn btn-ghost btn-sm">Blog</a>
+                <a href="/blog" class="btn btn-ghost btn-sm nav-keep">Blog</a>
                 <a href="/about" class="btn btn-ghost btn-sm">About</a>
-                <a href="/admin/ai" class="btn btn-ghost btn-sm">AI ✨</a>
-                <button id="emailFavorites" class="btn btn-ghost btn-sm" type="button">Email favorites</button>
-                <button id="syncBtn" class="btn btn-solid btn-sm" type="button">Refresh ↻</button>
             </nav>
         </div>
     </header>
@@ -73,12 +70,11 @@
                 <a href="/sourcer">Live Data</a>
                 <a href="/about">About</a>
                 <a href="/blog">Blog</a>
-                <a href="/admin/ai">AI Generator</a>
                 <a href="/robots.txt">robots.txt</a>
                 <a href="/sitemap.xml">Sitemap</a>
             </div>
             <span class="footer-source">Sources: Greenhouse · Lever · Ashby · Workday · company careers sites</span>
-            <span>Last synced <span id="lastSync">{{ stats.last_sync or 'never' }}</span></span>
+            <span>Last synced <span id="lastSync">{{ stats.last_sync or 'never' }}</span> · rebuilt nightly</span>
         </div>
     </footer>
 

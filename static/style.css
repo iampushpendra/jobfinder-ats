@@ -1114,7 +1114,7 @@ body {
 
 /* ── Responsive ────────────────────────────────────────────── */
 @media (max-width: 640px) {
-    .header-actions .btn-ghost { display: none; }
+    .header-actions .btn-ghost:not(.nav-keep) { display: none; }
     .stats-bar { grid-template-columns: repeat(2, 1fr); }
     .browse-grid { grid-template-columns: repeat(2, 1fr); }
 }
