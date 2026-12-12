@@ -317,11 +317,10 @@ class StaticBuildTest(unittest.TestCase):
                 lds[f.stem] = postings[0]
         self.assertTrue(lds)
         for stem, ld in lds.items():
-            for field in ("title", "description", "datePosted", "validThrough", "hiringOrganization"):
+            for field in ("title", "description", "datePosted", "hiringOrganization"):
                 self.assertTrue(ld.get(field), (stem, field))
             self.assertIs(ld["directApply"], False)
-            self.assertGreater(ld["validThrough"], ld["datePosted"])
-            self.assertEqual(jobdata.to_ts(ld["validThrough"]) - jobdata.to_ts(ld["datePosted"]), 30 * 86400)
+            self.assertNotIn("validThrough", ld)
             self.assertEqual(ld["url"], f"{SITE}/jobs/{stem}")
             if ld.get("jobLocationType") == "TELECOMMUTE":
                 self.assertTrue(ld["applicantLocationRequirements"], stem)

@@ -21,7 +21,7 @@ Job search that holds up next to Indeed, LinkedIn Jobs, Naukri, iimjobs and Well
   render as soon as the newest shards have enough matches and finish the count in the background.
 - Job detail pages `/jobs/<title-company>-<key>` for up to 15,000 jobs (`JOB_PAGE_CAP`; jobfinder and India
   PM roles first, then other India roles, then the newest jobs whose location Google can use), with
-  schema.org JobPosting JSON-LD (datePosted, validThrough = datePosted + 30 days, hiringOrganization,
+  schema.org JobPosting JSON-LD (datePosted, no validThrough (closing dates unknown), hiringOrganization,
   jobLocation or TELECOMMUTE + applicantLocationRequirements, directApply false, salary in INR only where
   known), "Apply on company site", Save/Applied/Share and links to the company and role pages. Detail
   pages are byte-identical from one nightly build to the next unless the job changed (no sync time, no

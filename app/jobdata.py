@@ -38,7 +38,6 @@ SHARD_VERSION = 2
 # site needs a few hundred. scripts/build_static.py fails if the total would pass
 # its own limit.
 JOB_PAGE_CAP = int(os.environ.get("JOB_PAGE_CAP", "15000"))
-VALID_DAYS = 30           # JobPosting validThrough: datePosted + this
 
 # Substrings a role page matches in job titles or functions ("product manag" also
 # catches the "Product Management" function jobfinder rows carry).
@@ -542,8 +541,8 @@ def job_posting_ld(job, v, base_url):
     """schema.org JobPosting for a detail page, or None if a required field is missing.
 
     Follows Google's guidelines: only facts we have. Depends only on the job, never on the
-    build date, so detail pages stay byte-identical between nightly builds; validThrough is
-    datePosted + VALID_DAYS (the page is removed when the job leaves its board).
+    build date, so detail pages stay byte-identical between nightly builds. No validThrough:
+    we don't know closing dates, and the page is removed when the job leaves its board.
     """
     where = job_location_ld(job["title"], job["location"])
     if not where or not v["ts"]:
@@ -557,8 +556,6 @@ def job_posting_ld(job, v, base_url):
         "title": job["title"],
         "description": f"<p>{_html_escape(description(job, v))}</p>",
         "datePosted": datetime.fromtimestamp(posted, tz=timezone.utc).isoformat(timespec="seconds"),
-        "validThrough": (datetime.fromtimestamp(posted, tz=timezone.utc) + timedelta(days=VALID_DAYS))
-        .isoformat(timespec="seconds"),
         "hiringOrganization": {"@type": "Organization", "name": job["company"]},
         "directApply": False,
         "identifier": {"@type": "PropertyValue", "name": job["company"], "value": str(job["id"])},
