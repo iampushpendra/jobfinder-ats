@@ -117,5 +117,7 @@ npx -y wrangler@4 deploy --name "$PROJECT" --message "nightly $(date +%F): $tota
 STEP=indexnow
 echo "--- IndexNow"
 $PY scripts/indexnow.py || echo "warning: IndexNow submit failed; next night retries"
+echo "--- Google Indexing API"
+$PY scripts/google_indexing.py || echo "warning: Google Indexing API submit failed; next night retries"
 $PY scripts/pipeline.py finish --result ok --deployed
 echo "=== done $(date '+%H:%M:%S'): $total jobs deployed to $PROJECT ==="
