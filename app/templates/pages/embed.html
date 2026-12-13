@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, follow">
+<title>Live US jobs · Fortune 500 Job Board</title>
+<style>body{margin:0;padding:8px;font:14px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;background:transparent}</style>
+</head>
+<body>
+<div id="f5" data-f5-jobs="role:software-engineer"></div>
+<noscript><a href="{{ site_url }}/" target="_blank" rel="noopener">Browse live US jobs at Fortune 500 and top tech companies</a></noscript>
+<script>
+(function () {
+    var m = /[?&]jobs=([^&]+)/.exec(location.search);
+    if (m) document.getElementById('f5').setAttribute('data-f5-jobs', decodeURIComponent(m[1]));
+})();
+</script>
+<script src="/static/widget.js?v={{ asset_v('widget.js') }}" data-target="_blank"></script>
+</body>
+</html>

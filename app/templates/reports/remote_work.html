@@ -1,0 +1,35 @@
+{% extends "reports/_layout.html" %}
+{% set cite_chart = 'remote-share-companies' %}
+{% block title %}Remote Work Share by Company: US Job Postings ({{ t.as_of[:7] }}) | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}{{ t.remote_pct }}% of {{ '{:,}'.format(t.jobs) }} US job postings at top companies are remote. Remote, hybrid and on-site share by company and function, from live postings, updated nightly.{% endblock %}
+{% block og_title %}Remote work share: {{ t.remote_pct }}% of US postings at top companies{% endblock %}
+{% block og_description %}Which Fortune 500 and top tech companies post the most remote US jobs, by company and function.{% endblock %}
+{% block h1 %}Remote Work Share by Company{% endblock %}
+{% block lede %}{{ t.remote_pct }}% of the {{ '{:,}'.format(t.jobs) }} US postings we track are remote, {{ (100 * t.hybrid / t.jobs) | round(1) }}% hybrid and {{ (100 * t.onsite / t.jobs) | round(1) }}% on-site; {{ (100 * t.mode_unknown / t.jobs) | round(1) }}% don't say.{% endblock %}
+{% block body %}
+<div class="metric-grid">
+    <div class="metric-card"><div class="metric-number">{{ (t.remote) | num }}</div><div class="metric-label">Remote</div></div>
+    <div class="metric-card"><div class="metric-number">{{ (t.hybrid) | num }}</div><div class="metric-label">Hybrid</div></div>
+    <div class="metric-card"><div class="metric-number">{{ (t.onsite) | num }}</div><div class="metric-label">On-site</div></div>
+    <div class="metric-card"><div class="metric-number">{{ (t.mode_unknown) | num }}</div><div class="metric-label">Not stated</div></div>
+</div>
+<section class="content-section">
+    <h2>By company</h2>
+    {{ chart(charts['remote-share-companies'], 'remote-share-companies', 'Companies with at least ' ~ min_company ~ ' US postings, highest remote share.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Company</th><th>US postings</th><th>Remote</th><th>Hybrid</th><th>On-site</th></tr></thead>
+        <tbody>{% for c in s.companies | selectattr('jobs', 'ge', min_company) | sort(attribute='remote_pct', reverse=true) %}
+        <tr><td>{% if c.key %}<a href="/companies/{{ c.key }}">{{ c.company }}</a>{% else %}{{ c.company }}{% endif %}</td><td>{{ (c.jobs) | num }}{{ '+' if c.capped }}</td><td>{{ c.remote_pct }}%</td>
+            <td>{{ (100 * c.hybrid / c.jobs) | round | int }}%</td><td>{{ (100 * c.onsite / c.jobs) | round | int }}%</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+<section class="content-section">
+    <h2>By function</h2>
+    {{ chart(charts['remote-share-functions'], 'remote-share-functions', 'Remote share of US postings by function (from titles).') }}
+    <p>Browse <a href="/locations/remote">all remote US jobs</a>.</p>
+</section>
+{% endblock %}
+{% block methodology %}
+<p>Work mode comes from the employer's own structured field where the board has one (Ashby, Lever, Greenhouse offices, Workday remote-type), otherwise from the location text ("Remote - US", "Hybrid - Austin, TX"). A posting with a plain city is counted as on-site; "3 Locations" with no detail counts as not stated. Remote here means remote within the US.</p>
+{% endblock %}

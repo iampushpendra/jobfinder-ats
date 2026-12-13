@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% block title %}US Hiring Data Reports: Pay Transparency, Visa Sponsorship, Remote Work | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}Free, nightly-updated reports on {{ '{:,}'.format(t.jobs) }} US job postings at {{ t.companies }} Fortune 500 and top tech companies: pay transparency, visa sponsorship, hiring by company and metro, remote share and salaries.{% endblock %}
+{% block og_title %}US Hiring Data Reports{% endblock %}
+{% block og_description %}Pay transparency, visa sponsorship, remote share and salary ranges from {{ '{:,}'.format(t.jobs) }} US job postings, updated nightly.{% endblock %}
+{% block content %}
+<article class="content-page report">
+    {{ breadcrumbs([("US jobs", "/"), ("Reports", None)]) }}
+    <p class="report-kicker">Data as of <time datetime="{{ t.as_of }}">{{ t.as_of }}</time> · rebuilt nightly</p>
+    <h1>US hiring data reports</h1>
+    <p class="lede">What {{ '{:,}'.format(t.jobs) }} live US job postings at {{ t.companies }} Fortune 500 and top tech companies say about pay, visas, remote work and who is hiring. Built from the employers' own careers pages every night; free to cite and download.</p>
+
+    <div class="metric-grid">
+        <div class="metric-card"><div class="metric-number">{{ '{:,}'.format(t.jobs) }}</div><div class="metric-label">US postings</div></div>
+        <div class="metric-card"><div class="metric-number">{{ t.pay_pct }}%</div><div class="metric-label">Publish a pay range</div></div>
+        <div class="metric-card"><div class="metric-number">{{ t.remote_pct }}%</div><div class="metric-label">Remote</div></div>
+        <div class="metric-card"><div class="metric-number">{{ '{:,}'.format(t.visa_yes) }}</div><div class="metric-label">Say they sponsor visas</div></div>
+    </div>
+
+    <section class="report-cards">
+        {% for r in reports %}
+        <a class="card report-card" href="/reports/{{ r.slug }}">
+            <h2>{{ r.title }}</h2>
+            <p>{{ r.dek }}</p>
+        </a>
+        {% endfor %}
+        <a class="card report-card" href="/open-data">
+            <h2>Open data &amp; JSON API</h2>
+            <p>Every table behind these reports as CSV and JSON, plus per-company job feeds, under CC BY 4.0.</p>
+        </a>
+        <a class="card report-card" href="/embed-jobs">
+            <h2>Embed live jobs</h2>
+            <p>A free job widget and hiring badges for career centers, bootcamps, blogs and company pages.</p>
+        </a>
+    </section>
+</article>
+{% endblock %}

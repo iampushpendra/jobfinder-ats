@@ -485,7 +485,10 @@ class AppTest(unittest.TestCase):
         self.assertIn('href="https://boards.example/101"', body)
         self.assertEqual(self.client.get("/jobs/no-such-job-0000000000").status_code, 404)
         self.assertEqual(self.client.get(path + "x").status_code, 404)
-        self.assertIn(path, self.client.get("/sitemap-jobs.xml").get_data(as_text=True))
+        # No description: still a page for people, but noindex, no JobPosting and not in the sitemap.
+        self.assertIn('<meta name="robots" content="noindex, follow">', body)
+        self.assertNotIn('"JobPosting"', body)
+        self.assertNotIn(path, self.client.get("/sitemap-jobs.xml").get_data(as_text=True))
         self.assertIn("/sitemap-jobs.xml</loc>", self.client.get("/sitemap.xml").get_data(as_text=True))
         home = self.client.get("/").get_data(as_text=True)
         self.assertIn(f'<a href="{path}">Staff Engineer</a>', home)
@@ -726,7 +729,9 @@ class DailyBlogTest(unittest.TestCase):
         self.assertEqual(meta["jobs"], 12)
         self.assertEqual(meta["intro"], "template")
         self.assertLessEqual(len(meta["description"]), 160)
-        self.assertIn("We count **12** open Software Engineer roles in Seattle from 7 companies", body)
+        self.assertIn("**12** open Software Engineer roles in Seattle from 7 companies", body)
+        self.assertIn("Washington requires pay ranges in job postings", body)   # single-state topic in a pay-law state
+        self.assertIn("[US Hiring Index](/reports/hiring-index)", body)
         self.assertIn("as of December 12, 2026", body)
         self.assertIn("| Senior | 12 | 100% |", body)
         self.assertIn("(https://example.com/Sea/0)", body)

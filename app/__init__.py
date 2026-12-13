@@ -4,14 +4,16 @@ Production is a static build of this app (scripts/build_static.py) on Cloudflare
 Pages; `./start.sh` runs it locally against whatever jobs.db holds.
 """
 import hashlib
+import json
 import os
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 
 from flask import Flask, abort, jsonify, render_template, request, Response
 
-from . import blog, jobdata, sourcer
+from . import blog, companies_meta, jobdata, reports, sourcer
 from .jobdata import LOCATION_SLUGS, ROLE_SLUGS, ROLE_TERMS
 
 POSTS_PER_PAGE = 20
@@ -29,10 +31,25 @@ def asset_version(name):
         return hashlib.sha1(f.read()).hexdigest()[:10]
 
 
-def site_url():
-    """Absolute base URL for canonical/OG/sitemap/JSON-LD. SITE_URL wins, else the workers.dev URL."""
+WEEKLY_THIN_JOBS = 10     # weekly digests with fewer jobs are noindex and left out of the sitemap
+COMPANY_THIN_JOBS = 3     # company pages with fewer jobs: same
+
+
+def workers_dev_url():
     project = os.environ.get("CF_PAGES_PROJECT") or "fortune500-jobs"
-    return (os.environ.get("SITE_URL") or f"https://{project}.loan-book.workers.dev").rstrip("/")
+    return f"https://{project}.loan-book.workers.dev"
+
+
+def site_url():
+    """Absolute base URL for canonical/OG/sitemap/JSON-LD.
+
+    SITE_URL wins; else CANONICAL_HOST (a custom domain: https://<host>, see worker/canonical.js for the
+    301 from workers.dev); else the workers.dev URL.
+    """
+    host = (os.environ.get("CANONICAL_HOST") or "").strip().strip("/")
+    if host and "://" not in host:
+        host = "https://" + host
+    return (os.environ.get("SITE_URL") or host or workers_dev_url()).rstrip("/")
 
 
 BLOG_POSTS = [
@@ -143,7 +160,39 @@ def site_paths(today=None):
     paths += [(f"/roles/{slug}", None) for slug in ROLE_SLUGS]
     paths += [(f"/locations/{slug}", None) for slug in jobdata.location_pages()]
     paths += [(f"/weekly/{d}", None) for d in weekly_dates(today)]
+    paths += [("/reports", None)] + [(f"/reports/{r['slug']}", None) for r in reports.REPORTS]
+    paths += [(f"/reports/salaries/{slug}", None) for slug in salary_role_pages()]
+    paths += [("/open-data", None), ("/embed-jobs", None), ("/embed", None)]
     return paths
+
+
+def salary_role_pages():
+    """Roles with enough published pay for their own salary page."""
+    return [r["role"] for r in reports.summary()["roles"] if r["pay"]]
+
+
+def unlisted_paths(today=None):
+    """Built pages that are noindex and stay out of the sitemap: thin pages and the embed frame."""
+    out = {"/embed"}
+    for d in weekly_dates(today):
+        end = (date.fromisoformat(d) + timedelta(days=7)).isoformat()
+        if sourcer.count_jobs(posted_from=d, posted_to=end) < WEEKLY_THIN_JOBS:
+            out.add(f"/weekly/{d}")
+    for row in sourcer.counts()["by_company"]:
+        key = jobdata.company_keys().get(row["company"])
+        if key and 0 < row["jobs"] < COMPANY_THIN_JOBS:
+            out.add(f"/companies/{key}")
+    return out
+
+
+def extra_files():
+    """Non-HTML files the static build writes besides sitemaps and shards: [(url path, file)]."""
+    out = [(p, p.lstrip("/")) for p in reports.open_data_files(reports.summary(), site_url())]
+    out += [(f"/data/v1/jobs/{kind}/{slug}.json", f"data/v1/jobs/{kind}/{slug}.json")
+            for kind, slug in reports.widget_targets()]
+    out += [(f"/badges/{key}.svg", f"badges/{key}.svg") for key in live_company_keys()]
+    out += [(f"/charts/{name}.svg", f"charts/{name}.svg") for name in reports.charts(reports.summary())]
+    return out
 
 
 def create_app(test_config=None):
@@ -151,6 +200,7 @@ def create_app(test_config=None):
     if test_config:
         app.config.update(test_config)
 
+    app.jinja_env.filters["num"] = lambda n: f"{n:,}" if isinstance(n, (int, float)) else n
     stats_cache = {}
 
     def stats():
@@ -169,7 +219,14 @@ def create_app(test_config=None):
 
     @app.context_processor
     def seo_context():
-        return {"site_url": site_url(), "asset_v": asset_version, "live_company": live_company}
+        return {"site_url": site_url(), "asset_v": asset_version, "live_company": live_company,
+                "noindex": False, "breadcrumb_items": breadcrumb_items}
+
+    def breadcrumb_items(items):
+        """schema.org ListItems for [(name, path or None)]; the current page gets its own URL."""
+        base = site_url()
+        return [{"@type": "ListItem", "position": i, "name": name,
+                 "item": base + (path or request.path)} for i, (name, path) in enumerate(items, 1)]
 
     def with_views(jobs, now=None):
         """[(job, display fields)] for the job card macro."""
@@ -208,10 +265,15 @@ def create_app(test_config=None):
         # Byte-stable night to night unless the job changes: no sync time, no build date, no
         # relative dates, no lists of other jobs (wrangler then uploads only new/changed pages).
         desc = sourcer.description(job["id"])
-        ld = jobdata.job_posting_ld(job, v, site_url(), desc)
-        return render_template("pages/job.html", job=job, v=v, ld=ld, desc=desc,
+        # Google's job posting guidelines want the full description: without one, no JobPosting
+        # markup and noindex (the page stays useful for people and passes link equity).
+        ld = jobdata.job_posting_ld(job, v, site_url(), desc, companies_meta.website(v["company_key"]))
+        loc = jobdata.job_location_page(job)
+        return render_template("pages/job.html", job=job, v=v, ld=ld if desc else None, desc=desc,
+                               noindex=not desc, location_page=loc,
                                summary=jobdata.summary(job, v), meta=jobdata.meta_description(job, v, desc),
-                               role_slug=job.get("_role"), role_name=ROLE_SLUGS.get(job.get("_role")))
+                               role_slug=job.get("_role"), role_name=ROLE_SLUGS.get(job.get("_role")),
+                               salary_page=job.get("_role") if job.get("_role") in salary_role_pages() else None)
 
     @app.route("/data/jobs-<int:n>.json")
     def job_shard(n):
@@ -260,11 +322,16 @@ def create_app(test_config=None):
         if not total:
             abort(404)  # no US jobs: no page (a real 404, not an empty page)
         jobs = sourcer.search_jobs(company=cfg["name"], limit=PAGE_LIST_LIMIT)
+        s = reports.summary()
+        data = next((c for c in s["companies"] if c["company"] == cfg["name"]), None)
         return render_template("pages/company.html",
                                company=cfg,
                                company_key=company_key,
                                jobs=jobs, cards=with_views(jobs), total=total,
                                ats_name=ATS_NAMES.get(cfg["ats"], "careers site"),
+                               data=data, as_of=s["totals"]["as_of"], min_share=reports.MIN_COMPANY_JOBS,
+                               website=companies_meta.website(company_key),
+                               noindex=total < COMPANY_THIN_JOBS,
                                stats=stats())
 
     @app.route("/roles/<role_slug>")
@@ -279,6 +346,7 @@ def create_app(test_config=None):
                                role_slug=role_slug,
                                jobs=jobs, cards=with_views(jobs),
                                total=sourcer.count_jobs(function=terms),
+                               salary_page=role_slug in salary_role_pages(),
                                stats=stats())
 
     @app.route("/locations/<loc_slug>")
@@ -335,6 +403,129 @@ def create_app(test_config=None):
 
     # ── SEO utilities ────────────────────────────────────────────────
 
+    # ── Reports, open data, widgets ──────────────────────────────────
+
+    def report_context(slug):
+        s = reports.summary()
+        report = reports.REPORT_SLUGS[slug]
+        base = site_url()
+        return {"s": s, "t": s["totals"], "report": report, "reports": reports.REPORTS,
+                "charts": reports.charts(s), "laws": reports.PAY_LAWS, "laws_upcoming": reports.PAY_LAWS_UPCOMING,
+                "law_cities": reports.PAY_LAW_CITIES, "min_company": reports.MIN_COMPANY_JOBS,
+                "min_pay": reports.MIN_PAY_N, "page_url": f"{base}/reports/{slug}", "stats": stats(),
+                "us_states": jobdata.geo.US_STATES, "weekly_latest": weekly_dates()[0]}
+
+    def dataset(ctx, name, files, keywords, measured, description=None):
+        return reports.dataset_ld(name, description or ctx["report"]["dek"], ctx["page_url"], ctx["t"]["as_of"],
+                                  site_url(), files, keywords, measured)
+
+    @app.route("/reports")
+    def reports_index():
+        s = reports.summary()
+        return render_template("reports/index.html", s=s, t=s["totals"], reports=reports.REPORTS,
+                               charts=reports.charts(s), stats=stats())
+
+    @app.route("/reports/<slug>")
+    def report_page(slug):
+        if slug not in reports.REPORT_SLUGS:
+            abort(404)
+        ctx = report_context(slug)
+        specs = {
+            "pay-transparency": (["companies", "states"], ["pay transparency", "salary range", "job postings",
+                                 "pay transparency law"], ["share of job postings with a pay range"]),
+            "visa-sponsorship": (["companies"], ["visa sponsorship", "H-1B", "job postings"],
+                                 ["postings that say the employer sponsors visas", "postings that say it does not"]),
+            "hiring-index": (["companies", "metros", "teams", "history"], ["hiring", "job openings", "labor market"],
+                             ["open job postings"]),
+            "remote-work": (["companies", "teams"], ["remote work", "hybrid work", "job postings"],
+                            ["share of postings that are remote", "hybrid", "on-site"]),
+            "salaries": (["salaries"], ["salary", "pay range", "compensation"],
+                         ["median yearly pay midpoint", "25th percentile", "75th percentile"]),
+        }
+        names, keywords, measured = specs[slug]
+        files = [f"/data/v1/{n}.{ext}" for n in names for ext in ("csv", "json")]
+        ctx["files"] = files
+        ctx["ld"] = dataset(ctx, f"{ctx['report']['title']} (US job postings)", files, keywords, measured)
+        ctx["salary_pages"] = salary_role_pages()
+        return render_template(f"reports/{slug.replace('-', '_')}.html", **ctx)
+
+    @app.route("/reports/salaries/<role>")
+    def salary_role_page(role):
+        s = reports.summary()
+        r = next((x for x in s["roles"] if x["role"] == role and x["pay"]), None)
+        if not r:
+            abort(404)
+        ctx = report_context("salaries")
+        ctx["page_url"] = f"{site_url()}/reports/salaries/{role}"
+        ctx["r"] = r
+        ctx["files"] = ["/data/v1/salaries.csv", "/data/v1/salaries.json"]
+        ctx["ld"] = dataset(ctx, f"{r['name']} salary ranges by US metro", ctx["files"],
+                            [f"{r['name']} salary", "pay range", "compensation"],
+                            ["median yearly pay midpoint", "25th percentile", "75th percentile"],
+                            description=f"Published pay ranges on {r['with_pay']:,} US {r['name']} job postings, "
+                                        f"by metro and seniority.")
+        ctx["others"] = [x for x in s["roles"] if x["pay"] and x["role"] != role]
+        return render_template("reports/salary_role.html", **ctx)
+
+    @app.route("/open-data")
+    def open_data():
+        s = reports.summary()
+        base = site_url()
+        files = [f"/data/v1/{n}.{ext}" for n, _, _ in reports.DATASETS for ext in ("csv", "json")]
+        ld = reports.dataset_ld("US job postings at Fortune 500 and top tech companies: aggregates",
+                                "Nightly aggregates of US job postings read from employers' own careers pages: "
+                                "counts, pay transparency, visa sponsorship mentions, work mode and pay quartiles "
+                                "by company, state, metro, function and role.",
+                                f"{base}/open-data", s["totals"]["as_of"], base, files,
+                                ["job postings", "labor market", "pay transparency", "salaries", "open data"],
+                                ["open job postings", "share with pay range", "visa sponsorship mentions",
+                                 "remote share", "pay quartiles"])
+        sample = next((c for c in s["companies"] if c["key"]), None)
+        return render_template("pages/open_data.html", s=s, t=s["totals"], datasets=reports.DATASETS, ld=ld,
+                               sample=sample, license_name=reports.LICENSE_NAME, license_url=reports.LICENSE_URL,
+                               stats=stats())
+
+    @app.route("/embed-jobs")
+    def embed_jobs():
+        s = reports.summary()
+        keys = live_company_keys()
+        companies = sorted(((k, sourcer.COMPANIES[k]["name"]) for k in keys), key=lambda kv: kv[1].lower())
+        return render_template("pages/embed_jobs.html", companies=companies, roles=list(ROLE_SLUGS.items()),
+                               locations=[(sl, LOCATION_SLUGS[sl][0]) for sl in jobdata.location_pages()],
+                               t=s["totals"], stats=stats())
+
+    @app.route("/embed")
+    def embed_frame():
+        return render_template("pages/embed.html")
+
+    @app.route("/data/v1/<path:name>")
+    def open_data_file(name):
+        m = re.fullmatch(r"jobs/(company|role|location)/([a-z0-9-]+)\.json", name)
+        if m:
+            feed = reports.widget_feed(m.group(1), m.group(2), site_url())
+            if not feed:
+                abort(404)
+            return Response(json.dumps(feed, ensure_ascii=False, separators=(",", ":")), mimetype="application/json")
+        files = reports.open_data_files(reports.summary(), site_url())
+        hit = files.get(f"/data/v1/{name}")
+        if not hit:
+            abort(404)
+        return Response(hit[1], mimetype=hit[0])
+
+    @app.route("/badges/<key>.svg")
+    def badge(key):
+        svg = reports.company_badge(key)
+        if not svg:
+            abort(404)
+        return Response(svg, mimetype="image/svg+xml")
+
+    @app.route("/charts/<name>.svg")
+    def chart(name):
+        svg = reports.charts(reports.summary()).get(name)
+        if not svg:
+            abort(404)
+        return Response(svg, mimetype="image/svg+xml")
+
     @app.route("/robots.txt")
     def robots():
         return Response(f"User-agent: *\nAllow: /\nSitemap: {site_url()}/sitemap.xml\n",
@@ -352,7 +543,10 @@ def create_app(test_config=None):
         """(blog entries, other entries). Job pages change every nightly sync, so they carry its date."""
         synced = (stats()["last_sync"] or "")[:10] or None
         blog, pages = [], []
+        hidden = unlisted_paths()
         for path, lastmod in site_paths():
+            if path in hidden:
+                continue
             (blog if path.startswith("/blog") else pages).append((path, lastmod or synced))
         return blog, pages
 
@@ -394,7 +588,7 @@ def create_app(test_config=None):
         """Job detail pages, dated by their posting date (stable, so IndexNow only sends new ones)."""
         index = jobdata.detail_index()
         return [(index["paths"][j["id"]], (j.get("posted") or j.get("first_seen") or "")[:10] or None)
-                for j in index["jobs"]]
+                for j in index["jobs"] if j.get("has_desc")]  # pages without a description are noindex
 
     @app.route("/sitemap-jobs.xml")
     def sitemap_jobs():
@@ -420,8 +614,9 @@ def create_app(test_config=None):
         week_end = week_start + timedelta(days=7)
         week = dict(posted_from=week_start.strftime("%Y-%m-%d"), posted_to=week_end.strftime("%Y-%m-%d"))
         week_jobs = sourcer.search_jobs(limit=PAGE_LIST_LIMIT, **week)
+        total = sourcer.count_jobs(**week)
         return render_template("pages/weekly.html",
-                               total=sourcer.count_jobs(**week),
+                               total=total, noindex=total < WEEKLY_THIN_JOBS,
                                date_str=date_str,
                                week_start=week_start.strftime("%B %d, %Y"),
                                week_end=week_end.strftime("%B %d, %Y"),

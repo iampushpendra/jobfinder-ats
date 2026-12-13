@@ -365,15 +365,23 @@ def job_location_ld(job, mode):
     return {"jobLocation": places if len(places) > 1 else places[0]}
 
 
-def employment_type(title):
+_FULL_TIME_RE = re.compile(r"\bfull[- ]time\b", re.I)
+_PART_TIME_RE = re.compile(r"\bpart[- ]time\b", re.I)
+
+
+def employment_type(title, desc=""):
+    """INTERN / CONTRACTOR / PART_TIME from the title, else FULL_TIME when the description says
+    "full-time" and never "part-time"; None (omitted, not guessed) otherwise."""
     t = (title or "").lower()
     if re.search(r"\bintern(ship)?\b", t):
         return "INTERN"
     if re.search(r"\b(contract|contractor|freelance)\b", t):
         return "CONTRACTOR"
-    if re.search(r"\bpart[- ]time\b", t):
+    if _PART_TIME_RE.search(t):
         return "PART_TIME"
-    return None  # unknown: omitted rather than guessed
+    if desc and _FULL_TIME_RE.search(desc) and not _PART_TIME_RE.search(desc):
+        return "FULL_TIME"
+    return None
 
 
 # ── Detail pages ────────────────────────────────────────────────────
@@ -479,7 +487,22 @@ def meta_description(job, v, desc):
     return summary(job, v)
 
 
-def job_posting_ld(job, v, base_url, desc=""):
+def job_location_page(job):
+    """(slug, name) of the location page a job links to: its metro if that page exists, else its state."""
+    pages = set(location_pages())
+    tags = (job.get("geo") or "").split()
+    by_tag = {tag: slug for slug, (_, tag) in LOCATION_SLUGS.items()}
+    for want_metro in (True, False):
+        for t in tags:
+            slug = by_tag.get(t)
+            if slug and slug in pages and (t in METRO_NAMES) == want_metro and t != "remote":
+                return slug, LOCATION_SLUGS[slug][0]
+    if "remote" in tags and "remote" in pages:
+        return "remote", LOCATION_SLUGS["remote"][0]
+    return None
+
+
+def job_posting_ld(job, v, base_url, desc="", website=None):
     """schema.org JobPosting for a detail page, or None if a required field is missing.
 
     Follows Google's guidelines: only facts we have. Depends only on the job, never on the
@@ -497,13 +520,14 @@ def job_posting_ld(job, v, base_url, desc=""):
         "title": job["title"],
         "description": desc or f"<p>{_html_escape(summary(job, v))}</p>",
         "datePosted": datetime.fromtimestamp(posted, tz=timezone.utc).isoformat(timespec="seconds"),
-        "hiringOrganization": {"@type": "Organization", "name": job["company"]},
+        "hiringOrganization": {"@type": "Organization", "name": job["company"],
+                               **({"sameAs": website, "url": website} if website else {})},
         "directApply": False,
         "identifier": {"@type": "PropertyValue", "name": job["company"], "value": str(job["id"])},
         "url": base_url + v["detail"],
         **job_location_ld(job, v["mode"]),
     }
-    et = employment_type(job["title"])
+    et = employment_type(job["title"], desc)
     if et:
         ld["employmentType"] = et
     if job.get("salary_min") and job.get("salary_unit"):
@@ -609,9 +633,22 @@ def top_companies(path=None, limit=10, counts=None):
     return [row["company"] for row in (counts or sourcer.counts(path))["by_company"][:limit]]
 
 
+_LOC_CACHE = {}
+
+
 def location_counts(path=None):
-    """{slug: jobs} for every location page candidate (one pass over the geo column)."""
-    conn = sourcer._connect(path or sourcer.db_path())
+    """{slug: jobs} for every location page candidate (one pass over the geo column, cached per DB state:
+    job pages link their location page, and the build renders ~15,000 of them)."""
+    path = path or sourcer.db_path()
+    stamp = (path, _db_stamp(path), tuple(LOCATION_SLUGS))
+    if stamp not in _LOC_CACHE:
+        _LOC_CACHE.clear()
+        _LOC_CACHE[stamp] = _location_counts(path)
+    return dict(_LOC_CACHE[stamp])
+
+
+def _location_counts(path):
+    conn = sourcer._connect(path)
     tally = {}
     for (g,) in conn.execute("SELECT geo FROM jobs WHERE geo IS NOT NULL"):
         for t in set(g.split()):

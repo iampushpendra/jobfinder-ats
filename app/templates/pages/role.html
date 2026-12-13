@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_job_card.html" import job_card %}
+{% from "_seo.html" import breadcrumbs with context %}
 
 {% block title %}{{ role }} Jobs in the US: {{ '{:,}'.format(total) }} Openings at Top Companies{% endblock %}
 {% block meta_description %}{{ '{:,}'.format(total) }} open {{ role }} jobs in the United States at Fortune 500 and top tech companies, straight from their careers pages, with salary ranges where stated.{% endblock %}
@@ -10,11 +11,7 @@
 
 {% block content %}
 <article class="content-page">
-    <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/">US jobs</a>
-        <span aria-hidden="true">/</span>
-        <span>{{ role }}</span>
-    </nav>
+    {{ breadcrumbs([("US jobs", "/"), (role ~ " jobs", None)]) }}
 
     <h1>{{ role }} Jobs in the US</h1>
     <p class="lede">Open <strong>{{ role }}</strong> roles in the United States at Fortune 500 and top tech companies. Every listing comes from the employer's own careers page, refreshed nightly.</p>
@@ -34,6 +31,8 @@
     <section class="related-links">
         <h2>Explore related roles</h2>
         <div class="link-group">
+            {% if salary_page %}<a href="/reports/salaries/{{ role_slug }}">{{ role }} salaries by metro</a>{% endif %}
+            <a href="/reports/pay-transparency">Pay Transparency Index</a>
             <a href="/roles/software-engineer">Software Engineer</a>
             <a href="/roles/backend-engineer">Backend Engineer</a>
             <a href="/roles/product-manager">Product Manager</a>

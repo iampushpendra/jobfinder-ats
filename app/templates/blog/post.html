@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
 
 {% block title %}{{ post.title }}{% endblock %}
 {% block meta_description %}{{ post.description }}{% endblock %}
@@ -9,13 +10,7 @@
 
 {% block content %}
 <article class="content-page blog-post">
-    <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/">Home</a>
-        <span aria-hidden="true">/</span>
-        <a href="/blog">Blog</a>
-        <span aria-hidden="true">/</span>
-        <span>{{ post.category }}</span>
-    </nav>
+    {{ breadcrumbs([("Home", "/"), ("Blog", "/blog"), (post.title, None)]) }}
 
     <header class="post-header">
         <span class="blog-category">{{ post.category }}</span>

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs, cite_box with context %}
+{% block title %}Open Data &amp; Free JSON API: US Job Postings at Top Companies | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}Free CSV and JSON downloads and a static JSON API for {{ t.jobs | num }} US job postings at {{ t.companies }} top companies: pay transparency, visa sponsorship, remote share and salaries. CC BY 4.0, updated nightly.{% endblock %}
+{% block og_title %}Open data: US job postings at top companies (CC BY 4.0){% endblock %}
+{% block og_description %}CSV, JSON and a static API with nightly aggregates of US job postings: pay transparency, visas, remote work, salaries.{% endblock %}
+{% block extra_head %}<script type="application/ld+json">{{ ld | tojson }}</script>{% endblock %}
+{% block content %}
+<article class="content-page report">
+    {{ breadcrumbs([("US jobs", "/"), ("Open data", None)]) }}
+    <p class="report-kicker">Data as of <time datetime="{{ t.as_of }}">{{ t.as_of }}</time> · rebuilt nightly</p>
+    <h1>Open data &amp; JSON API</h1>
+    <p class="lede">The numbers behind our <a href="/reports">hiring reports</a>, as CSV and JSON you can download, chart, or call from code. Aggregates only (no job descriptions). Free for any use, including commercial, under <a href="{{ license_url }}" rel="license">{{ license_name }}</a>.</p>
+
+    <section class="content-section">
+        <h2>Licence and attribution</h2>
+        <p>{{ license_name }} asks for one thing: credit. Please name <strong>Fortune 500 Job Board</strong> and link to <a href="{{ site_url }}/open-data">{{ site_url }}/open-data</a> (or to the report you used) wherever you publish the data, a chart or a finding. For example:</p>
+        <textarea readonly rows="2">Data: <a href="{{ site_url }}/open-data">Fortune 500 Job Board</a> (CC BY 4.0), as of {{ t.as_of }}.</textarea>
+    </section>
+
+    <section class="content-section">
+        <h2>Datasets</h2>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Dataset</th><th>What's in it</th><th>Download</th></tr></thead>
+            <tbody>{% for name, title, desc in datasets %}
+            <tr><td>{{ title }}</td><td>{{ desc }}</td><td><a href="/data/v1/{{ name }}.csv" download>CSV</a> · <a href="/data/v1/{{ name }}.json">JSON</a></td></tr>
+            {% endfor %}</tbody>
+        </table></div>
+        <p>Pay figures are in thousands of US dollars a year (<code>_k</code>), midpoints of published ranges; hourly pay x 2,080. <code>capped</code> = we read the per-company maximum of {{ t.max_jobs_per_company }} postings, so the count is a lower bound. <code>history</code> holds one row per date, dimension (total, company, metro, team) and key, starting the first night tracking ran.</p>
+    </section>
+
+    <section class="content-section">
+        <h2>JSON API</h2>
+        <p>Static JSON files on a CDN: no key, no rate limit beyond fair use, CORS enabled (<code>Access-Control-Allow-Origin: *</code>). Everything refreshes once a night, so cache for a few hours.</p>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Endpoint</th><th>Returns</th></tr></thead>
+            <tbody>
+            <tr><td><a href="/data/v1/index.json"><code>/data/v1/index.json</code></a></td><td>Catalogue of datasets and endpoint templates</td></tr>
+            <tr><td><a href="/data/v1/summary.json"><code>/data/v1/summary.json</code></a></td><td>Headline totals and the week-over-week trend</td></tr>
+            <tr><td><code>/data/v1/&lt;dataset&gt;.json</code></td><td><code>{fields, rows, as_of, license, attribution}</code> for each dataset above</td></tr>
+            {% if sample %}<tr><td><a href="/data/v1/jobs/company/{{ sample.key }}.json"><code>/data/v1/jobs/company/{key}.json</code></a></td><td>Open US role count and the {{ 10 }} newest jobs for a company (keys as in <code>/companies/{key}</code>)</td></tr>{% endif %}
+            <tr><td><a href="/data/v1/jobs/role/software-engineer.json"><code>/data/v1/jobs/role/{slug}.json</code></a></td><td>Same for a role (<code>/roles/{slug}</code>)</td></tr>
+            <tr><td><a href="/data/v1/jobs/location/remote.json"><code>/data/v1/jobs/location/{slug}.json</code></a></td><td>Same for a metro, state or remote (<code>/locations/{slug}</code>)</td></tr>
+            {% if sample %}<tr><td><a href="/badges/{{ sample.key }}.svg"><code>/badges/{key}.svg</code></a></td><td>"Company is hiring: N open US roles" badge</td></tr>{% endif %}
+            </tbody>
+        </table></div>
+        <p>Example:</p>
+        <pre><code>curl -s {{ site_url }}/data/v1/companies.json | jq '.rows[] | select(.pay_pct &gt;= 90) | .company'</code></pre>
+        <p>Want the live job list on your own page instead? Use the <a href="/embed-jobs">embeddable widget</a>.</p>
+    </section>
+
+    <section class="content-section">
+        <h2>How the data is made</h2>
+        <p>Every night we read the public job boards of {{ t.companies }} companies (Greenhouse, Lever, Ashby, Workday and the Amazon, Apple, Microsoft and Netflix careers sites), keep the US postings, and compute these tables. Pay is only what employers publish; visa sponsorship only what descriptions say; nothing is estimated. Each report page has a methodology section: <a href="/reports/pay-transparency#methodology">pay transparency</a>, <a href="/reports/visa-sponsorship#methodology">visa sponsorship</a>, <a href="/reports/hiring-index#methodology">hiring index</a>, <a href="/reports/remote-work#methodology">remote work</a>, <a href="/reports/salaries#methodology">salaries</a>. The code is open source on <a href="https://github.com/iampushpendra/jobfinder-ats" rel="nofollow noopener">GitHub</a>.</p>
+    </section>
+
+    {{ cite_box("US job postings at Fortune 500 and top tech companies: open data", site_url ~ "/open-data", t.as_of) }}
+</article>
+{% endblock %}

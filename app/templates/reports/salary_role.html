@@ -1,0 +1,48 @@
+{% extends "reports/_layout.html" %}
+{% set cite_chart = 'salaries-' ~ r.role if ('salaries-' ~ r.role) in charts else None %}
+{% block crumbs %}{{ breadcrumbs([("US jobs", "/"), ("Reports", "/reports"), ("Salaries", "/reports/salaries"), (r.name, None)]) }}{% endblock %}
+{% block title %}{{ r.name }} Salary in the US by City: ${{ r.pay.median_k }}K Median ({{ t.as_of[:7] }}) | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}{{ r.name }} pay published on {{ '{:,}'.format(r.with_pay) }} US job postings: median ${{ r.pay.median_k }}K, middle half ${{ r.pay.p25_k }}K–${{ r.pay.p75_k }}K a year, by metro and seniority. From employers' own postings, updated nightly.{% endblock %}
+{% block og_title %}{{ r.name }} salaries by US metro: median ${{ r.pay.median_k }}K{% endblock %}
+{% block og_description %}Published {{ r.name }} pay ranges by metro and seniority, from live US postings.{% endblock %}
+{% block h1 %}{{ r.name }} Salaries by Metro{% endblock %}
+{% block lede %}{{ '{:,}'.format(r.with_pay) }} of {{ '{:,}'.format(r.jobs) }} open US {{ r.name }} postings ({{ r.pay_pct }}%) publish a pay range. The median midpoint is ${{ r.pay.median_k }}K a year; the middle half runs from ${{ r.pay.p25_k }}K to ${{ r.pay.p75_k }}K.{% endblock %}
+{% block body %}
+<div class="metric-grid">
+    <div class="metric-card"><div class="metric-number">${{ r.pay.median_k }}K</div><div class="metric-label">Median</div></div>
+    <div class="metric-card"><div class="metric-number">${{ r.pay.p25_k }}K</div><div class="metric-label">25th percentile</div></div>
+    <div class="metric-card"><div class="metric-number">${{ r.pay.p75_k }}K</div><div class="metric-label">75th percentile</div></div>
+    <div class="metric-card"><div class="metric-number">{{ (r.with_pay) | num }}</div><div class="metric-label">Postings with pay</div></div>
+</div>
+{% if r.by_metro %}
+<section class="content-section">
+    <h2>{{ r.name }} pay by metro</h2>
+    {% if cite_chart %}{{ chart(charts[cite_chart], cite_chart, 'Median published pay by metro (n = postings with pay).') }}{% endif %}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Metro</th><th>n</th><th>25th pct</th><th>Median</th><th>75th pct</th><th>Typical range</th></tr></thead>
+        <tbody>{% for m in r.by_metro %}
+        <tr><td>{{ m.name }}</td><td>{{ (m.n) | num }}</td><td>${{ m.p25_k }}K</td><td>${{ m.median_k }}K</td><td>${{ m.p75_k }}K</td><td>${{ m.median_low_k }}K–${{ m.median_high_k }}K</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+{% endif %}
+{% if r.by_level %}
+<section class="content-section">
+    <h2>{{ r.name }} pay by seniority</h2>
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Level (from title)</th><th>n</th><th>25th pct</th><th>Median</th><th>75th pct</th></tr></thead>
+        <tbody>{% for m in r.by_level %}
+        <tr><td>{{ m.name }}</td><td>{{ (m.n) | num }}</td><td>${{ m.p25_k }}K</td><td>${{ m.median_k }}K</td><td>${{ m.p75_k }}K</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+{% endif %}
+<section class="content-section">
+    <h2>Open {{ r.name }} jobs</h2>
+    <p>Browse all <a href="/roles/{{ r.role }}">{{ (r.jobs) | num }} open {{ r.name }} jobs</a>, or filter the <a href="/?q={{ r.name | urlencode }}&amp;pay=150">search by $150K+ pay</a>.</p>
+    <div class="link-group">{% for o in others %}<a href="/reports/salaries/{{ o.role }}">{{ o.name }} salaries</a>{% endfor %}</div>
+</section>
+{% endblock %}
+{% block methodology %}
+<p>Midpoints of published yearly pay ranges (hourly x 2,080) on US {{ r.name }} postings, matched on titles. Metros and levels need at least {{ min_pay }} postings with pay. Base pay only; bonus and equity are usually excluded from posted ranges.</p>
+{% endblock %}

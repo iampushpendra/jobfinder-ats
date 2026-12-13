@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}Blog{% if page > 1 %} (page {{ page }}){% endif %}: Hiring Data, Company Guides & Job Search Tips{% endblock %}
-{% block meta_description %}US hiring data from live job listings: who is hiring, where, and what they pay, by city, role and company, plus company guides and job search tips.{% endblock %}
+{% block meta_description %}US hiring data from live job listings: who is hiring, where, and what they pay, by city, role and company, plus company guides and job search tips.{% if page > 1 %} Page {{ page }} of {{ pages }}: older posts.{% endif %}{% endblock %}
 {% block og_title %}Fortune 500 Job Board Blog{% endblock %}
 {% block og_description %}Hiring data from live job listings, company guides, and career advice for landing roles at top tech companies.{% endblock %}
 {% block canonical %}{{ site_url }}/blog{% if page > 1 %}/page/{{ page }}{% endif %}{% endblock %}

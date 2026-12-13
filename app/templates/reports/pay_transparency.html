@@ -1,0 +1,67 @@
+{% extends "reports/_layout.html" %}
+{% set cite_chart = 'pay-transparency-by-state' %}
+{% set law = t.pay_in_law_states %}
+{% block title %}Pay Transparency Index: Which US Employers Post Salary Ranges ({{ t.as_of[:7] }}) | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}{{ t.pay_pct }}% of {{ '{:,}'.format(t.jobs) }} US job postings at top companies publish a pay range. In states with a pay transparency law it's {{ law.law.pay_pct }}%, elsewhere {{ law['no-law'].pay_pct }}%. By company and state, updated nightly.{% endblock %}
+{% block og_title %}Pay Transparency Index: {{ t.pay_pct }}% of US job postings show pay{% endblock %}
+{% block og_description %}Which Fortune 500 and top tech companies publish salary ranges on US job postings, by company and state, next to state pay transparency laws.{% endblock %}
+{% block h1 %}Pay Transparency Index{% endblock %}
+{% block lede %}{{ t.pay_pct }}% of the {{ '{:,}'.format(t.jobs) }} US job postings we track publish a pay range. Postings located in states with a pay transparency law in force publish one {{ law.law.pay_pct }}% of the time; postings only in states without one, {{ law['no-law'].pay_pct }}%.{% endblock %}
+{% block body %}
+<div class="metric-grid">
+    <div class="metric-card"><div class="metric-number">{{ t.pay_pct }}%</div><div class="metric-label">All US postings</div></div>
+    <div class="metric-card"><div class="metric-number">{{ law.law.pay_pct }}%</div><div class="metric-label">In pay-law states</div></div>
+    <div class="metric-card"><div class="metric-number">{{ law['no-law'].pay_pct }}%</div><div class="metric-label">Other states only</div></div>
+    <div class="metric-card"><div class="metric-number">{{ law.remote.pay_pct }}%</div><div class="metric-label">Remote, no state named</div></div>
+</div>
+
+<section class="content-section">
+    <h2>By state</h2>
+    <p>Share of postings located in each state that state a pay range ({{ (s.states | selectattr('jobs', 'ge', 25) | list | length) }} states with at least 25 postings). Green bars are states where a pay transparency law covering job postings is in force.</p>
+    {{ chart(charts['pay-transparency-by-state'], 'pay-transparency-by-state', 'Top 20 states by postings, sorted by share with pay.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>State</th><th>Postings</th><th>With pay range</th><th>Pay law (in force since)</th></tr></thead>
+        <tbody>
+        {% for r in s.states if r.jobs >= 25 %}
+        <tr><td>{% if r.page %}<a href="{{ r.page }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td><td>{{ (r.jobs) | num }}</td><td>{{ r.pay_pct }}%</td>
+            <td>{% if r.law %}{{ r.law }} ({{ r.law_effective }}{{ ', upcoming' if not r.law_in_force }}){% else %}None{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+</section>
+
+<section class="content-section">
+    <h2>By company</h2>
+    <p>Companies with at least {{ min_company }} open US postings, most transparent first.</p>
+    {{ chart(charts['pay-transparency-top-companies'], 'pay-transparency-top-companies', 'Share of each company\'s US postings with a pay range.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Company</th><th>Postings</th><th>With pay range</th><th>Typical range</th></tr></thead>
+        <tbody>
+        {% for c in s.companies | selectattr('jobs', 'ge', min_company) | sort(attribute='pay_pct', reverse=true) %}
+        <tr><td>{% if c.key %}<a href="/companies/{{ c.key }}">{{ c.company }}</a>{% else %}{{ c.company }}{% endif %}</td><td>{{ (c.jobs) | num }}{{ '+' if c.capped }}</td><td>{{ c.pay_pct }}%</td>
+            <td>{% if c.pay %}${{ c.pay.median_low_k }}K–${{ c.pay.median_high_k }}K{% else %}<span class="muted">too few</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+</section>
+
+<section class="content-section">
+    <h2>US pay transparency laws for job postings</h2>
+    <p>State laws that require employers to put a pay range (or fixed pay) in job postings, as of {{ t.as_of }}. Thresholds and exemptions vary; this is a summary for context, not legal advice. Check the statute before relying on it.</p>
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>State</th><th>Law</th><th>In force since</th><th>Covers</th></tr></thead>
+        <tbody>
+        {% for code, l in laws | dictsort(by='value') %}
+        <tr><td>{{ us_states[code] }}</td><td>{{ l[0] }}</td><td>{{ l[1] }}</td><td>{{ l[2] }}</td></tr>
+        {% endfor %}
+        {% for code, l in laws_upcoming.items() %}
+        <tr><td>{{ us_states[code] }}</td><td>{{ l[0] }}</td><td>{{ l[1] }} (upcoming)</td><td>{{ l[2] }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+    <p>City ordinances: {% for name, d in law_cities %}{{ name }} ({{ d }}){{ ', ' if not loop.last else '.' }}{% endfor %} Several other states (Nevada, Rhode Island, Connecticut before 2026) require pay to be disclosed on request or after an interview, not in the posting, and are not counted as pay-law states here.</p>
+</section>
+{% endblock %}
+{% block methodology %}
+<p><strong>"Publishes a pay range"</strong> means the posting carries a salary or hourly range in the ATS's structured pay-transparency field (Greenhouse, Ashby, Lever) or states one in the description ("$120,000 - $160,000 per year", "$45-$60/hour"). Bonus, equity, benefits and per-month figures are ignored. <strong>Pay-law states</strong>: a posting counts in the "pay-law states" group when at least one of its locations is in a state whose posting law was in force on {{ t.as_of }}; "other states only" when it names only states without one; remote postings that name no state are shown separately. Typical range = median of the low ends and median of the high ends of the stated ranges, as yearly amounts (hourly x 2,080). Multi-state employers often publish ranges everywhere, so the gap between groups is not a measure of the laws' effect alone.</p>
+{% endblock %}

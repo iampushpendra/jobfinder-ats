@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs, cite_box, chart with context %}
+
+{% block og_type %}article{% endblock %}
+{% block extra_head %}<script type="application/ld+json">{{ ld | tojson }}</script>
+    <meta property="article:modified_time" content="{{ t.as_of }}">{% endblock %}
+
+{% block content %}
+<article class="content-page report">
+    {% block crumbs %}{{ breadcrumbs([("US jobs", "/"), ("Reports", "/reports"), (report.title, None)]) }}{% endblock %}
+    <p class="report-kicker">Hiring data · rebuilt nightly · data as of <time datetime="{{ t.as_of }}">{{ t.as_of }}</time></p>
+    <h1>{% block h1 %}{{ report.title }}{% endblock %}</h1>
+    <p class="lede">{% block lede %}{{ report.dek }}{% endblock %}</p>
+
+    {% block body %}{% endblock %}
+
+    <section class="content-section methodology" id="methodology">
+        <h2>Methodology</h2>
+        <p>Every number on this page comes from the {{ (t.jobs) | num }} US job postings on this board on {{ t.as_of }}, read the night before from the employers' own careers pages ({{ t.companies }} companies on Greenhouse, Lever, Ashby, Workday and the Amazon, Apple, Microsoft and Netflix careers sites). Only postings located in the United States, or remote and open to US candidates, are counted. We read up to {{ t.max_jobs_per_company }} current US postings per company, so the largest employers are undercounted; the tables mark them with "+". A posting listed in several states counts once in each state.</p>
+        {% block methodology %}{% endblock %}
+        <p>Nothing is estimated or modelled: when a posting does not state something, it is counted as not stating it. Figures change every night as postings open and close. Questions or corrections: open an issue on <a href="https://github.com/iampushpendra/jobfinder-ats/issues" rel="nofollow noopener">GitHub</a>.</p>
+    </section>
+
+    <section class="content-section downloads">
+        <h2>Download the data</h2>
+        <p>Free under <a href="https://creativecommons.org/licenses/by/4.0/" rel="license">CC BY 4.0</a>; credit "Fortune 500 Job Board" with a link to this page. More on the <a href="/open-data">open data page</a>.</p>
+        <ul class="file-list">
+            {% for f in files %}<li><a href="{{ f }}" download>{{ f.split('/')[-1] }}</a></li>{% endfor %}
+        </ul>
+    </section>
+
+    {{ cite_box(self.h1() | trim, page_url, t.as_of, cite_chart) }}
+
+    <section class="related-links">
+        <h2>More hiring data</h2>
+        <div class="link-group">
+            {% for r in reports %}{% if not page_url.endswith('/reports/' ~ r.slug) %}<a href="/reports/{{ r.slug }}">{{ r.title }}</a>{% endif %}{% endfor %}
+            <a href="/open-data">Open data &amp; API</a>
+            <a href="/embed-jobs">Embed jobs</a>
+        </div>
+    </section>
+</article>
+{% endblock %}

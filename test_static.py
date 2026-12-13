@@ -113,11 +113,79 @@ class StaticBuildTest(unittest.TestCase):
             self.assertIsNotNone(build_static.resolve(self.dist, loc[len(SITE):] or "/"), loc)
         for path in ("/", "/about", "/sourcer", "/blog", "/blog/page/2", "/blog/post-3",
                      "/companies/fakeco", "/roles/product-manager", "/locations/san-francisco", "/locations/texas",
-                     "/locations/new-york", "/locations/remote", "/weekly/2026-12-07"):
+                     "/locations/new-york", "/locations/remote", "/reports", "/reports/pay-transparency",
+                     "/reports/visa-sponsorship", "/reports/hiring-index", "/reports/remote-work",
+                     "/reports/salaries", "/open-data", "/embed-jobs"):
             self.assertIn(SITE + (path if path != "/" else "/"), locs)
+        # Thin weekly digests (< WEEKLY_THIN_JOBS) and the embed frame are built but noindex and unlisted.
+        self.assertNotIn(SITE + "/weekly/2026-12-07", locs)
+        self.assertIn('content="noindex, follow"', (self.dist / "weekly" / "2026-12-07.html").read_text())
+        self.assertNotIn(SITE + "/embed", locs)
+        self.assertIn('content="noindex, follow"', (self.dist / "embed.html").read_text())
         for gone in ("/companies/stripe", "/locations/bengaluru", "/locations/london", "/locations/seattle",
                      "/locations/denver"):
             self.assertNotIn(SITE + gone, locs)    # no US jobs / too few: no page, nothing in the sitemap
+
+    def test_report_pages_have_dataset_ld_cite_box_and_charts(self):
+        for slug in ("pay-transparency", "visa-sponsorship", "hiring-index", "remote-work", "salaries"):
+            html = (self.dist / "reports" / f"{slug}.html").read_text()
+            blocks = [json.loads(chunk.split("</script>", 1)[0])
+                      for chunk in html.split('<script type="application/ld+json">')[1:]]
+            types = [b.get("@type") for b in blocks]
+            self.assertIn("Dataset", types, slug)
+            self.assertIn("BreadcrumbList", types, slug)
+            ds = next(b for b in blocks if b.get("@type") == "Dataset")
+            self.assertEqual(ds["url"], f"{SITE}/reports/{slug}")
+            self.assertTrue(all(d["contentUrl"].startswith(SITE + "/data/v1/") for d in ds["distribution"]))
+            self.assertIn("Cite or embed this", html)
+            self.assertIn(f'<a href="{SITE}/reports/{slug}">', html)       # ready-made attribution link
+            self.assertIn("<svg", html)
+            self.assertIn("Methodology", html)
+        self.assertTrue((self.dist / "reports.html").is_file())
+        self.assertTrue((self.dist / "open-data.html").is_file())
+        self.assertIn("/charts/pay-transparency-by-state.svg", (self.dist / "reports" / "pay-transparency.html").read_text())
+
+    def test_open_data_widgets_badges_and_headers(self):
+        companies = json.loads((self.dist / "data" / "v1" / "companies.json").read_text())
+        self.assertEqual({r["company"] for r in companies["rows"]}, {"FakeCo", "Other Inc"})
+        self.assertEqual(companies["license"], "CC BY 4.0")
+        self.assertTrue((self.dist / "data" / "v1" / "companies.csv").read_text().startswith("company,"))
+        feed = json.loads((self.dist / "data" / "v1" / "jobs" / "company" / "fakeco.json").read_text())
+        self.assertEqual(feed["total"], TOTAL // 2)
+        self.assertLessEqual(len(feed["jobs"]), 10)
+        self.assertTrue(all(j["url"].startswith(SITE + "/") for j in feed["jobs"]))   # links back to us
+        self.assertTrue((self.dist / "data" / "v1" / "jobs" / "location" / "remote.json").is_file())
+        badge = (self.dist / "badges" / "fakeco.svg").read_text()
+        self.assertIn(f"FakeCo is hiring", badge)
+        self.assertIn(f"{TOTAL // 2} open US roles", badge)
+        self.assertFalse((self.dist / "badges" / "stripe.svg").exists())            # no US jobs: no badge
+        headers = (self.dist / "_headers").read_text()
+        self.assertIn("/data/v1/*\n  Access-Control-Allow-Origin: *", headers)
+        self.assertIn("/static/widget.js", headers)
+        self.assertTrue((self.dist / "static" / "widget.js").is_file())
+        embed = (self.dist / "embed-jobs.html").read_text()
+        self.assertIn("data-f5-jobs", embed)
+
+    def test_site_wide_structured_data_and_meta(self):
+        home = (self.dist / "index.html").read_text()
+        graph = json.loads(home.split('<script type="application/ld+json">', 1)[1].split("</script>", 1)[0])["@graph"]
+        org, site = graph
+        self.assertEqual(org["@type"], "Organization")
+        self.assertEqual(site["potentialAction"]["target"]["urlTemplate"], f"{SITE}/?q={{search_term_string}}")
+        self.assertIn(f'<meta property="og:image" content="{SITE}/static/og-default.png">', home)
+        self.assertNotIn("@import", (self.dist / "static" / "style.css").read_text())
+        company = (self.dist / "companies" / "fakeco.html").read_text()
+        self.assertIn('"@type": "BreadcrumbList"', company)
+        self.assertIn('id="hiring-data"', company)
+        self.assertIn(f"{SITE}/badges/fakeco.svg", company)
+        not_found = (self.dist / "404.html").read_text()
+        self.assertNotIn('rel="canonical"', not_found)
+        self.assertIn('content="noindex"', not_found)
+
+    def test_seo_audit_finds_no_duplicate_titles_or_bad_canonicals(self):
+        # The fixture's markdown posts all share description "d"; everything else must be unique.
+        problems = [p for p in build_static.seo_audit(self.dist) if not p.startswith("/blog/post-")]
+        self.assertEqual(problems, [])
 
     def test_internal_links_resolve_without_redirects(self):
         self.assertEqual(build_static.check(self.dist), [])
@@ -359,7 +427,14 @@ class StaticBuildTest(unittest.TestCase):
             blocks = [json.loads(chunk.split("</script>", 1)[0])
                       for chunk in html.split('<script type="application/ld+json">')[1:]]
             postings = [b for b in blocks if b.get("@type") == "JobPosting"]
+            if "<h2>Job description</h2>" not in html:   # no description: no markup, noindex
+                self.assertEqual(postings, [], f.stem)
+                self.assertIn('<meta name="robots" content="noindex, follow">', html)
+                continue
             self.assertEqual(len(postings), 1, f.stem)
+            self.assertNotIn('content="noindex', html)
+            self.assertEqual([b for b in blocks if b.get("@type") == "BreadcrumbList"][0]["itemListElement"][-1]["item"],
+                             f"{SITE}/jobs/{f.stem}")
             lds[f.stem] = postings[0]
         for stem, ld in lds.items():
             for field in ("title", "description", "datePosted", "hiringOrganization"):
@@ -419,9 +494,9 @@ class StaticBuildTest(unittest.TestCase):
 
     def test_job_sitemap_lists_every_detail_page(self):
         locs = build_static.LOC_RE.findall((self.dist / "sitemap-jobs.xml").read_text())
-        self.assertEqual(len(locs), 12)
-        self.assertEqual({loc[len(SITE) + len("/jobs/"):] for loc in locs},
-                         {f.stem for f in (self.dist / "jobs").glob("*.html")})
+        with_desc = {f.stem for f in (self.dist / "jobs").glob("*.html") if "<h2>Job description</h2>" in f.read_text()}
+        self.assertEqual(len(with_desc), 8)       # pages without a description are noindex, not listed
+        self.assertEqual({loc[len(SITE) + len("/jobs/"):] for loc in locs}, with_desc)
         self.assertIn("<lastmod>2026-12-09</lastmod>", (self.dist / "sitemap-jobs.xml").read_text())
 
     def test_detail_pages_are_byte_identical_a_day_later(self):

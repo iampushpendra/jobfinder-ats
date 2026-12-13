@@ -2,7 +2,7 @@
 
 {% block title %}Page Not Found — Fortune 500 Job Board{% endblock %}
 {% block meta_description %}Sorry, that page doesn't exist. Browse open US jobs at top companies instead.{% endblock %}
-{% block canonical %}{{ site_url }}/{% endblock %}
+{% block canonical_tag %}{% endblock %}
 {% block extra_head %}<meta name="robots" content="noindex">{% endblock %}
 
 {% block content %}
@@ -11,6 +11,7 @@
     <p>Sorry, we couldn't find that page. The job may have closed, or the page has moved.</p>
     <div class="cta-group">
         <a href="/" class="btn btn-solid">Browse US jobs</a>
+        <a href="/reports" class="btn btn-ghost">Hiring data reports</a>
         <a href="/blog" class="btn btn-ghost">Read the blog</a>
     </div>
 </article>
