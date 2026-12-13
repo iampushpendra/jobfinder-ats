@@ -17,7 +17,7 @@
 
 <section class="content-section">
     <h2>By state</h2>
-    <p>Share of postings located in each state that state a pay range ({{ (s.states | selectattr('jobs', 'ge', 25) | list | length) }} states with at least 25 postings). Green bars are states where a pay transparency law covering job postings is in force.</p>
+    <p>Share of postings located in each state that state a pay range ({{ (s.states | selectattr('jobs', 'ge', 25) | list | length) }} states, D.C. and territories with at least 25 postings). Green bars are states where a pay transparency law covering job postings is in force.</p>
     {{ chart(charts['pay-transparency-by-state'], 'pay-transparency-by-state', 'Top 20 states by postings, sorted by share with pay.') }}
     <div class="table-wrap"><table class="data-table">
         <thead><tr><th>State</th><th>Postings</th><th>With pay range</th><th>Pay law (in force since)</th></tr></thead>
