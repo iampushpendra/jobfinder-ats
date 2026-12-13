@@ -35,7 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import blog, enrich, geo, jobdata, sourcer  # noqa: E402
+from app import blog, enrich, geo, jobdata, reports, sourcer, tech  # noqa: E402
 
 COMPANY_KEYS = {cfg["name"].lower(): key for key, cfg in sourcer.COMPANIES.items()}
 JACCARD_LIMIT = 0.5
@@ -63,19 +63,7 @@ SPECIALTIES = [
      r"payment|fintech|lending|\bloans?\b|credit|banking|\bcards?\b|wealth|insurance"),
     ("B2B and SaaS Product Manager", "b2b-saas", r"\bb2b\b|saas|enterprise"),
 ]
-TEAMS = [  # title -> team, first match wins
-    ("Sales & GTM", r"(sales|solutions|presales|customer) (engineer|architect)|account (executive|manager|director)"),
-    ("Design", r"designer|\bux\b|\bui\b|product design|design (lead|manager|director)"),
-    ("Product Management", r"product manag|product lead|head of product|\bpm\b"),
-    ("Research & ML", r"research|machine learning|\bml\b|scientist|\bai\b"),
-    ("Data & Analytics", r"\bdata (?!center)|analytics|analyst"),
-    ("Engineering", r"engineer|developer|\bsre\b|architect|devops"),
-    ("Marketing", r"marketing|brand|communications"),
-    ("Sales & GTM", r"sales|customer success|business development|partner|\bgtm\b|go to market|"
-                    r"deployment strateg|account"),
-    ("Operations, Finance & People", r"operations|finance|accounting|accountant|legal|counsel|recruit|"
-                                     r"people|talent|\bhr\b|tax|payroll|compliance|policy"),
-]
+TEAMS = reports.TEAMS  # title -> team, first match wins (shared with the reports)
 TEAM_ROLE_PAGES = {"Engineering": "software-engineer", "Product Management": "product-manager",
                    "Design": "product-designer", "Data & Analytics": "data-scientist",
                    "Marketing": "marketing-manager", "Sales & GTM": "sales-representative"}
@@ -92,7 +80,7 @@ def level(title):
 
 
 def team(title):
-    return next((name for name, rx in TEAMS if has(rx, title)), "Other")
+    return reports.team(title)
 
 
 def role_of(job):
@@ -167,8 +155,61 @@ def location_pages(jobs):
     return {slug for slug, (_, tag) in jobdata.LOCATION_SLUGS.items() if tally[tag] >= jobdata.LOCATION_MIN_JOBS}
 
 
+DEV_INDEX = {}   # job id -> (family, stacks) from tech.dev_jobs(db); main() fills it (titles only otherwise)
+DEV_LINK_MIN = 40   # link /dev/<slug> only when it is far above the page threshold (it must still exist at build)
+# Round-robin order of topic families: developer topics interleaved with the general ones.
+FAMILY_ORDER = ["dev-stack", "role-metro", "dev-family", "company", "dev-stack-metro", "metro", "salary",
+                "remote-us", "new-week"]
+
+
+def dev_info(job):
+    if job["id"] in DEV_INDEX:
+        return DEV_INDEX[job["id"]]
+    fam = tech.family(job["title"])
+    return (fam, tech.stacks(job["title"]) if fam else [])
+
+
 def topics(jobs, today):
-    """Every candidate topic for today's data. select() narrows the full job list."""
+    """Every candidate topic for today's data, developer families first in each round."""
+    out = general_topics(jobs, today) + dev_topics(jobs, today)
+    rank = {f: i for i, f in enumerate(FAMILY_ORDER)}
+    return sorted(out, key=lambda t: rank.get(t["family"], len(rank)))  # stable within a family
+
+
+def dev_topics(jobs, today):
+    info = {j["id"]: dev_info(j) for j in jobs}
+    fam_n = Counter(info[j["id"]][0] for j in jobs if info[j["id"]][0])
+    stack_n = Counter(s for j in jobs for s in info[j["id"]][1])
+    out = []
+
+    def add(family, ident, phrase, select, tags, links, slug, about, single_city=False):
+        out.append({"key": f"{family}:{ident}", "family": family, "phrase": phrase, "select": select, "about": about,
+                    "tags": tags, "links": links + [("All software engineering jobs", "/dev")],
+                    "single_city": single_city, "mix": "level", "salary": False, "company": None,
+                    "slug": f"{slug}-{today:%B-%Y}".lower()})
+
+    for slug, name, *_ in tech.STACKS:
+        label = reports.dev_label(slug)
+        link = [(f"All {label} jobs", f"/dev/{slug}")] if stack_n[slug] >= DEV_LINK_MIN else []
+        add("dev-stack", slug, f"{label} Jobs in the US", lambda j, s=slug: s in info[j["id"]][1],
+            [slug, "software-engineering", "us-jobs"], link, slugify(f"{label} jobs in the us"), f"{label} roles in the US")
+        for mslug, mname in METROS:
+            add("dev-stack-metro", f"{slug}:{mslug}", f"{label} Jobs in {mname}",
+                lambda j, s=slug, m=mslug: s in info[j["id"]][1] and m in geo_tags(j),
+                [slug, mslug, "software-engineering"], link, slugify(f"{label} jobs in {mname}"),
+                f"{label} roles in {mname}", single_city=True)
+    for slug, name, _ in tech.FAMILIES:
+        if slug in reports.FAMILY_ROLE_PAGE:
+            continue
+        noun = reports.FAMILY_NOUN[slug]
+        link = [(f"All {noun} jobs", f"/dev/{slug}")] if fam_n[slug] >= DEV_LINK_MIN else []
+        add("dev-family", slug, f"{noun} Jobs in the US", lambda j, f=slug: info[j["id"]][0] == f,
+            [slug, "software-engineering", "us-jobs"], link, slugify(f"{noun} jobs in the us"), f"{noun} roles in the US")
+    return out
+
+
+def general_topics(jobs, today):
+    """The original topic families: role x metro, salary, new this week, metro, company, remote."""
     pages = location_pages(jobs)
     out = []
 
@@ -255,6 +296,10 @@ def plan(jobs, today, done, target=10, min_jobs=5, cooldown_days=30, per_family=
     for group in families.values():
         group.sort(key=lambda t: len(t["jobs"]), reverse=True)
 
+    base = baseline(jobs)
+    for group in families.values():
+        for t in group:
+            t["overall"] = base
     picked, taken = [], Counter()
     queues = list(families.values())
     while len(picked) < target and any(queues):
@@ -280,6 +325,15 @@ def plan(jobs, today, done, target=10, min_jobs=5, cooldown_days=30, per_family=
 
 def pct(n, total):
     return round(100 * n / total) if total else 0
+
+
+def baseline(jobs):
+    """Board-wide shares a post compares its topic with (the whole US store tonight)."""
+    jobs = dedupe(jobs)
+    n = len(jobs)
+    return {"jobs": n, "with_pay_pct": pct(sum(1 for j in jobs if annual_mid(j)), n),
+            "remote_pct": pct(sum(map(is_remote, jobs)), n),
+            "sponsors_pct": pct(sum(j.get("visa") == "yes" for j in jobs), n)}
 
 
 def facts(topic, today):
@@ -313,28 +367,94 @@ def facts(topic, today):
         "sponsors": sum(j.get("visa") == "yes" for j in jobs),
         "senior_plus_pct": pct(sum(level(j["title"]) in ("Senior", "Lead / Principal / Group", "Director / Head")
                                    for j in jobs), n),
+        "remote_pct": pct(sum(map(is_remote, jobs)), n),
+        "sponsors_pct": pct(sum(j.get("visa") == "yes" for j in jobs), n),
+        "pay_law": pay_law(topic, jobs, today),
     }
+
+
+def pay_law(topic, jobs, today):
+    """(state name, law, in force since) when a single-place post's jobs sit in one pay-law state."""
+    if not topic["single_city"]:
+        return None
+    states = Counter(t for j in jobs for t in geo_tags(j) if len(t) == 2 and t.upper() in geo.US_STATES)
+    if not states:
+        return None
+    code, m = states.most_common(1)[0]
+    if m < len(jobs) * 0.8 or not reports.law_in_force(code, today.isoformat()):
+        return None
+    law = reports.PAY_LAWS[code.upper()]
+    return geo.US_STATES[code.upper()], law[0], law[1]
 
 
 def long_date(d):
     return f"{d:%B} {d.day}, {d.year}"
 
 
+def variant(topic, today, k):
+    """A stable choice among k phrasings: the same topic reads differently from day to day and from
+    other topics, but a rebuild of the same post is identical."""
+    return sum(map(ord, f"{topic['key']}|{today.isoformat()}")) % k
+
+
+def angle(topic, f):
+    """What leads the intro: the most distinctive fact this topic has."""
+    o = topic.get("overall") or {}
+    if topic["salary"] and f["median_pay_k"]:
+        return "pay"
+    if f["companies"] > 5 and f["top5_share_pct"] >= 60:
+        return "concentration"
+    if o and f["with_pay"] >= 5 and f["with_pay_pct"] >= o.get("with_pay_pct", 100) + 15:
+        return "transparent"
+    if o and "remote" not in topic["key"] and f["remote_pct"] >= max(20, o.get("remote_pct", 0) * 2):
+        return "remote"
+    if fresh(f) and f["new_last_7_days"] >= f["dated_listings"] * 0.4:
+        return "fresh"
+    return "count"
+
+
 def template_intro(topic, f, today):
     n, k = f["open_roles"], f["companies"]
     top = f["top_companies"][:3]
     source = f" from {k} companies" if k > 1 else ""
-    lines = [f"We count **{n}** open {topic['about']}{source} in our job store as of {long_date(today)}."]
-    if fresh(f):
-        lines.append(fresh(f)[0].upper() + fresh(f)[1:] + ".")
-    if k > 1:
+    o = topic.get("overall") or {}
+    v = variant(topic, today, 3)
+    lead = angle(topic, f)
+    count = [f"We count **{n}** open {topic['about']}{source} in our job store as of {long_date(today)}.",
+             f"As of {long_date(today)}, employers' own careers pages list **{n}** open {topic['about']}{source}.",
+             f"There are **{n}** open {topic['about']}{source} on the board on {long_date(today)}."][v]
+    lines = []
+    if lead == "pay":
+        lines.append(f"Half of the {f['with_pay']} {topic['about']} that publish pay have a midpoint above "
+                     f"**${f['median_pay_k']}K a year**" + (f", and the middle half sits between ${f['pay_p25_k']}K and "
+                                                            f"${f['pay_p75_k']}K." if f["pay_p25_k"] else "."))
+        lines.append(count)
+    elif lead == "concentration":
+        lines.append(count)
+        lines.append(f"Five employers post {f['top5_share_pct']}% of them, led by {top[0][0]} with {top[0][1]}.")
+    elif lead == "transparent":
+        lines.append(count)
+        lines.append(f"{f['with_pay_pct']}% of them state a pay range, against {o['with_pay_pct']}% across every US "
+                     f"posting we track" + (f"; the median midpoint is ${f['median_pay_k']}K a year." if f["median_pay_k"] else "."))
+    elif lead == "remote":
+        lines.append(count)
+        lines.append(f"{f['remote_pct']}% are remote within the US, compared with {o['remote_pct']}% of all postings on the board.")
+    elif lead == "fresh":
+        lines.append(count)
+        lines.append(fresh(f)[0].upper() + fresh(f)[1:] + ", so this is a market that is posting now.")
+    else:
+        lines.append(count)
+        if fresh(f):
+            lines.append(fresh(f)[0].upper() + fresh(f)[1:] + ".")
+    if k > 1 and lead != "concentration":
         names = ", ".join(f"{c} ({m})" for c, m in top)
         share = f"; the top five hold {f['top5_share_pct']}% of all listings" if f["companies"] > 5 else ""
-        lines.append(f"The busiest employers are {names}{share}.")
-    if f["median_pay_k"] and f["with_pay"] >= 5:
+        lines.append(["The busiest employers are", "Most of the hiring comes from", "Leading the list:"][v]
+                     + f" {names}{share}.")
+    if lead not in ("pay", "transparent") and f["median_pay_k"] and f["with_pay"] >= 5:
         lines.append(f"Of the {f['with_pay']} listings that state pay, the median midpoint is "
                      f"${f['median_pay_k']}K a year.")
-    elif f["mix"]:
+    elif lead not in ("pay", "transparent") and f["mix"]:
         label, m = f["mix"][0]
         lines.append(f"By {f['mix_label']}, {label} is the largest group with {m} roles ({pct(m, n)}%).")
     return " ".join(lines)
@@ -352,6 +472,7 @@ def fresh(f):
 
 def observations(topic, f):
     n, out = f["open_roles"], []
+    o = topic.get("overall") or {}
     if f["companies"] > 5:
         out.append(f"Hiring is {'concentrated' if f['top5_share_pct'] >= 40 else 'spread out'}: the top five "
                    f"companies post {f['top5_share_pct']}% of roles, the other {f['companies'] - 5} share the rest.")
@@ -364,7 +485,17 @@ def observations(topic, f):
         out.append(f"{f['with_pay']} listings ({f['with_pay_pct']}%) publish a pay range"
                    + (f"; their median midpoint is ${f['median_pay_k']}K a year." if f["with_pay"] >= 5 else "."))
     if f["sponsors"]:
-        out.append(f"{f['sponsors']} descriptions say the employer sponsors work visas.")
+        out.append(f"{f['sponsors']} descriptions say the employer sponsors work visas."
+                   + (f" That is {f['sponsors_pct']}% of these roles, against {o['sponsors_pct']}% across the board "
+                      "([Visa Sponsorship Tracker](/reports/visa-sponsorship))." if o and n >= 20 else ""))
+    if o and f["with_pay"] and not topic["salary"] and n >= 20 and abs(f["with_pay_pct"] - o["with_pay_pct"]) >= 10:
+        out.append(f"Pay transparency is {'higher' if f['with_pay_pct'] > o['with_pay_pct'] else 'lower'} than "
+                   f"average: {f['with_pay_pct']}% of these listings state pay, against {o['with_pay_pct']}% of all "
+                   "US postings we track ([Pay Transparency Index](/reports/pay-transparency)).")
+    if f["pay_law"]:
+        state, law, since = f["pay_law"]
+        out.append(f"{state} requires pay ranges in job postings ({law}, in force since {since}), which is one "
+                   "reason so many of these listings show pay.")
     if fresh(f):
         out.append(f"Freshness: {fresh(f)}. Newer listings usually have fewer applicants, so they are worth "
                    "checking first.")
@@ -442,7 +573,10 @@ def write_body(topic, f, intro, today):
            "employers are lower bounds). The same role posted twice is counted once. Pay is only what "
            "employers publish; we never estimate it. Greenhouse boards publish no posting date, so those "
            "listings show none. Listings close often, so check the employer's page before applying."]
-    links = topic["links"] + [("All hiring data posts", "/blog")]
+    role = next((t for t in topic["tags"] if t in jobdata.ROLE_SLUGS), None)
+    links = topic["links"] + ([(f"{jobdata.ROLE_SLUGS[role]} salaries by metro", f"/reports/salaries/{role}")]
+                              if role and topic["salary"] else [])
+    links += [("US Hiring Index", "/reports/hiring-index"), ("All hiring data posts", "/blog")]
     if not topic["company"]:
         links = [(f"{c} jobs", f"/companies/{COMPANY_KEYS[c.lower()]}")
                  for c, _ in f["top_companies"][:3] if c.lower() in COMPANY_KEYS] + links
@@ -543,10 +677,11 @@ def git(repo, *args):
                           capture_output=True, text=True).stdout.strip()
 
 
-def publish(repo, out_dir, today, branch="master"):
-    """Commit content/blog and push, fast-forward only. Returns a process exit code."""
-    rel = os.path.relpath(out_dir, repo)
-    if not git(repo, "status", "--porcelain", "--", rel):
+def publish(repo, out_dir, today, branch="master", also=()):
+    """Commit content/blog (and the `also` paths that exist, e.g. the hiring history CSV) and push,
+    fast-forward only. Returns a process exit code."""
+    rel = [os.path.relpath(out_dir, repo)] + [os.path.relpath(p, repo) for p in also if os.path.exists(p)]
+    if not git(repo, "status", "--porcelain", "--", *rel):
         print("publish: no new posts, nothing pushed")
         return 0
     current = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
@@ -560,9 +695,9 @@ def publish(repo, out_dir, today, branch="master"):
     if git(repo, "rev-list", "--count", f"origin/{branch}..HEAD") != "0":
         print(f"publish: local {branch} has unpushed commits that are not ours; not pushing", file=sys.stderr)
         return 1
-    git(repo, "add", "--", rel)
-    count = len(git(repo, "diff", "--cached", "--name-only", "--", rel).splitlines())
-    git(repo, "commit", "--quiet", "-m", f"blog: {count} hiring data posts for {today.isoformat()}", "--", rel)
+    git(repo, "add", "--", *rel)
+    count = len(git(repo, "diff", "--cached", "--name-only", "--", rel[0]).splitlines())
+    git(repo, "commit", "--quiet", "-m", f"blog: {count} hiring data posts for {today.isoformat()}", "--", *rel)
     before = git(repo, "rev-parse", "--short", f"origin/{branch}")
     git(repo, "push", "--quiet", "origin", branch)
     print(f"publish: {count} post files pushed ({before}..{git(repo, 'rev-parse', '--short', 'HEAD')})")
@@ -585,6 +720,8 @@ def main(argv=None):
     a = p.parse_args(argv)
 
     jobs = load_jobs(sync=not a.no_sync, db=a.db)
+    if a.db or a.no_sync:  # stacks need descriptions: read them once from the store
+        DEV_INDEX.update({j["id"]: (j["_family"], j["_stacks"]) for j in tech.dev_jobs(a.db)})
     print(f"{a.date}: {len(jobs)} jobs in store; LLM "
           f"{'off' if a.no_llm else 'on' if os.environ.get('OPENROUTER_API_KEY') else 'unavailable (no key)'}")
     picked, skipped = plan(jobs, a.date, published(a.out), a.target, a.min_jobs, a.cooldown_days)
@@ -598,8 +735,13 @@ def main(argv=None):
     if a.plan:
         return 0
     write_posts(picked, a.date, a.out, use_llm=not a.no_llm)
+    if a.db:  # tonight's counts for the hiring index's week-over-week change
+        try:
+            print(f"  history: {reports.record_snapshot(db=a.db)} rows for {a.date} -> {reports.history_file()}")
+        except Exception as e:  # never lose the posts over the history file
+            print(f"  history: not recorded ({e})", file=sys.stderr)
     if a.publish:
-        return publish(ROOT, a.out, a.date)
+        return publish(ROOT, a.out, a.date, also=[reports.history_file()])
     return 0
 
 

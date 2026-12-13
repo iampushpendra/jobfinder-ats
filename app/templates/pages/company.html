@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_job_card.html" import job_card %}
+{% from "_seo.html" import breadcrumbs with context %}
 
 {% block title %}{{ company.name }} Jobs in the US: {{ total }} Openings{% endblock %}
 {% block meta_description %}{{ total }} open {{ company.name }} jobs in the United States, straight from {{ company.name }}'s careers page, with pay ranges where stated. Engineering, product, design, sales and more.{% endblock %}
@@ -10,11 +11,7 @@
 
 {% block content %}
 <article class="content-page">
-    <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/">US jobs</a>
-        <span aria-hidden="true">/</span>
-        <span>{{ company.name }}</span>
-    </nav>
+    {{ breadcrumbs([("US jobs", "/"), (company.name, None)]) }}
 
     <h1>{{ company.name }} Jobs in the US</h1>
     <p class="lede">Open US roles at <strong>{{ company.name }}</strong>, read from its {{ ats_name }} every night. Every link opens the official posting.</p>
@@ -31,9 +28,31 @@
     </div>
     {% endif %}
 
+    {% if data %}
+    <section class="content-section hiring-data" id="hiring-data">
+        <h2>{{ company.name }} hiring data</h2>
+        <p class="muted">From {{ company.name }}'s {{ '{:,}'.format(data.jobs) }}{{ '+' if data.capped }} open US postings, as of {{ as_of }}.{% if data.capped %} We read up to {{ data.jobs }} postings per company, so this is a lower bound.{% endif %}</p>
+        <dl class="facts">
+            <dt>Publish a pay range</dt><dd>{{ data.pay_pct }}% of postings ({{ '{:,}'.format(data.with_pay) }}) · <a href="/reports/pay-transparency">Pay Transparency Index</a></dd>
+            {% if data.pay %}<dt>Typical published range</dt><dd>${{ data.pay.median_low_k }}K–${{ data.pay.median_high_k }}K a year <span class="muted">(median low and high ends, {{ data.pay.n }} postings)</span></dd>{% endif %}
+            <dt>Visa sponsorship</dt><dd>{% if data.visa_yes or data.visa_no %}{{ data.visa_yes }} posting{{ 's' if data.visa_yes != 1 }} say it sponsors, {{ data.visa_no }} say it doesn't{% else %}No posting mentions it{% endif %} · <a href="/reports/visa-sponsorship">Visa Sponsorship Tracker</a></dd>
+            <dt>Remote</dt><dd>{{ data.remote_pct }}% remote, {{ data.hybrid }} hybrid · <a href="/reports/remote-work">Remote work report</a></dd>
+            {% if data.top_metro %}<dt>Biggest metro</dt><dd>{{ data.top_metro }}</dd>{% endif %}
+            {% if website %}<dt>Website</dt><dd><a href="{{ website }}" rel="nofollow noopener" target="_blank">{{ website.split('//')[1] }}</a></dd>{% endif %}
+        </dl>
+        <details class="embed-badge">
+            <summary>Add a "{{ company.name }} is hiring" badge to your site</summary>
+            <p><img src="/badges/{{ company_key }}.svg" alt="{{ company.name }} is hiring: {{ total }} open US roles" height="20"></p>
+            <textarea readonly rows="3"><a href="{{ site_url }}/companies/{{ company_key }}"><img src="{{ site_url }}/badges/{{ company_key }}.svg" alt="{{ company.name }} jobs in the US"></a></textarea>
+            <p class="muted">The count updates every night. More options: <a href="/embed-jobs">embed a live job list</a>.</p>
+        </details>
+    </section>
+    {% endif %}
+
     <section class="related-links">
         <h2>Related searches</h2>
         <div class="link-group">
+            <a href="/reports/hiring-index">US Hiring Index</a>
             <a href="/locations/remote">Remote US jobs</a>
             <a href="/roles/software-engineer">Software engineer jobs</a>
             <a href="/roles/product-manager">Product manager jobs</a>

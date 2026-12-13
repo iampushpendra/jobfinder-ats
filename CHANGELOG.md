@@ -47,6 +47,51 @@
 - `git pull` in nightly.sh only on master; `NIGHTLY_NO_DEPLOY` no longer pushes blog posts;
   `NIGHTLY_NO_BLOG=1` skips the blog. IndexNow retries 429/5xx and honours `JOBFINDER_STATE_DIR`.
 
+### SEO
+- **Dev-first site, nothing removed.** New `app/tech.py` classifies each job's role family (mobile,
+  frontend, full-stack, backend, data engineering, ML/AI, DevOps/SRE, security, QA, embedded, software
+  engineering) and the stacks its title and description name (about 30: Python, Go, Rust, React, AWS,
+  Kubernetes, LLMs...). Word-boundary and context rules keep Go/Swift/Spark/React from matching plain
+  English; bare C and R are never counted; sales/hardware/silicon/support titles are excluded. Home title,
+  meta, OG and hero now lead with software jobs; nav has "Dev jobs" and "All jobs", and every non-dev job
+  stays searchable on the home page.
+- **Programmatic developer pages** (only where there are enough jobs, about 300 files): `/dev`,
+  `/dev/<family>`, `/dev/<stack>`, `/dev/remote`, `/dev/visa-sponsorship`, `/dev/entry-level`,
+  stack x metro and family x metro (`/dev/python/new-york`), remote by stack (`/dev/go/remote`) and
+  stack salary pages (`/dev/python/salary`). Each shows real counts, pay, top companies and stacks.
+- **Citeable reports** at `/reports`: Developer Pay Transparency Index, Stack Demand Index (Fortune 500
+  vs tech, week over week), Visa-Sponsoring Tech Employers, Remote-Friendliness for Engineers, Pay
+  Transparency Index (by state, with the pay-range law table), Visa Sponsorship Tracker, US Hiring
+  Index, Remote Work, and Salaries (`/reports/salaries/<role>`). Static SVG charts (`/charts/*.svg`),
+  methodology and "last updated" on every page, a "Cite or embed this" box, Dataset JSON-LD.
+- **Open data and static JSON API** at `/open-data` and `/data/v1/` (CC BY 4.0): summary, companies,
+  states, metros, teams, salaries, dev companies, dev stacks and history as CSV and JSON, plus per-company,
+  role and location job feeds. CORS headers via `dist/_headers`.
+- **Embeds:** `/embed-jobs` builder for career centers (script `static/widget.js` or iframe `/embed`),
+  and a nightly "is hiring" SVG badge per company (`/badges/<company>.svg`).
+- **Nightly history** `content/data/history.csv` (totals, companies, metros, teams, dev families and
+  stacks), appended by `daily_blog.py`, drives week-over-week figures.
+- **Technical SEO:** BreadcrumbList on detail pages; Organization + WebSite SearchAction; default OG
+  image, logo and favicon; noindex (and out of the sitemap) for jobs without a description, companies
+  with fewer than 3 jobs, thin weekly pages and `/embed`; JobPosting `hiringOrganization.sameAs` from a
+  company-domain map and `employmentType` only when the description says full-time; fonts via `<link>`
+  instead of CSS `@import`; distinct `/blog/page/N` descriptions; more internal links from job pages
+  (location, salary, hiring data). The build prints an SEO audit (duplicate titles/descriptions,
+  missing canonicals).
+- **Blog:** varied, data-led intros compared with the board as a whole, pay-law context per state,
+  links to the salary report and Hiring Index; topic rounds lead with developer topics (stack,
+  stack x metro, family) and keep general ones.
+- **Custom domain ready, off by default:** `CANONICAL_HOST` rewrites canonicals, sitemaps, feeds and
+  JSON-LD to the custom host; `worker/canonical.js` + `wrangler.custom-domain.jsonc` 301 workers.dev to
+  it. The default deploy is unchanged. See `marketing/backlinks.md`.
+- `marketing/backlinks.md`: researched backlink targets with pitch drafts (nothing sent).
+- **Lighter home feed (shard v4).** URLs are stored as templates (native id, title slug) on shared bases,
+  ids as prefix + native id, first_seen as a per-shard table and posted as a delta: about 25% smaller raw
+  (9.3 to 7.0 MB on the 44k-job store). Rows carry the software family and a stack bitmask, and the software
+  jobs are also written alone as `data/dev-<n>.json`, so the new "Software jobs only", role and stack
+  filters (`?dev=1&fam=&stack=`) download about a seventh of the data. Unfiltered views still load no
+  shard until "Load more".
+
 ## 5.0.1 (2026-12-13)
 - Jobs abroad no longer slip in through a board's US-only search. Amazon's `country=USA` filter still
   returned about 120 postings in India, the UK, Canada, Mexico and elsewhere ("Bengaluru, Karnataka, IND");

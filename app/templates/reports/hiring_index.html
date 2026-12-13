@@ -1,0 +1,71 @@
+{% extends "reports/_layout.html" %}
+{% set cite_chart = 'hiring-index-companies' %}
+{% set tr = s.trend %}
+{% block title %}US Hiring Index: Open Roles at Fortune 500 &amp; Tech Companies ({{ t.as_of }}) | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}{{ '{:,}'.format(t.jobs) }} open US roles at {{ t.companies }} top employers as of {{ t.as_of }}: who is hiring most, in which metros and functions{% if tr.total_change %}, and how it changed in a week ({{ '%+.1f' | format(tr.total_change.pct) }}%){% endif %}.{% endblock %}
+{% block og_title %}US Hiring Index: {{ '{:,}'.format(t.jobs) }} open roles at top companies{% endblock %}
+{% block og_description %}Open US roles by company, metro and function at Fortune 500 and top tech employers, tracked nightly.{% endblock %}
+{% block h1 %}US Hiring Index{% endblock %}
+{% block lede %}{{ '{:,}'.format(t.jobs) }} open US roles at {{ t.companies }} Fortune 500 and top tech companies on {{ t.as_of }}. {{ s.companies[0].company }} lists the most, the {{ s.metros[0].name }} leads the metros, and {{ '{:,}'.format(t.posted_7d) }} postings went up in the seven days before.{% if tr.total_change %} Open roles are {{ 'up' if tr.total_change.pct >= 0 else 'down' }} {{ tr.total_change.pct | abs }}% since {{ tr.base_date }}.{% endif %}{% endblock %}
+{% block body %}
+<div class="metric-grid">
+    <div class="metric-card"><div class="metric-number">{{ (t.jobs) | num }}</div><div class="metric-label">Open US roles</div></div>
+    <div class="metric-card"><div class="metric-number">{{ t.companies }}</div><div class="metric-label">Companies</div></div>
+    <div class="metric-card"><div class="metric-number">{{ (t.posted_7d) | num }}</div><div class="metric-label">Posted in last 7 days</div></div>
+    <div class="metric-card"><div class="metric-number">{% if tr.total_change %}{{ '%+.1f' | format(tr.total_change.pct) }}%{% else %}n/a{% endif %}</div><div class="metric-label">Week over week</div></div>
+</div>
+
+<section class="content-section">
+    <h2>Trend</h2>
+    {{ chart(charts['hiring-index-trend'], 'hiring-index-trend', 'Open US roles on the board after each nightly sync.') }}
+    {% if not tr.base_date %}<p class="muted">Week-over-week change needs a snapshot from seven days earlier. Nightly snapshots started {{ tr.first_snapshot or t.as_of }}; the first comparison appears a week later.</p>{% endif %}
+</section>
+
+<section class="content-section">
+    <h2>Who is hiring</h2>
+    {{ chart(charts['hiring-index-companies'], 'hiring-index-companies', 'Companies with the most open US roles.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>#</th><th>Company</th><th>Open US roles</th><th>Posted last 7 days</th><th>Biggest function</th><th>Biggest metro</th></tr></thead>
+        <tbody>{% for c in s.companies[:50] %}
+        <tr><td>{{ loop.index }}</td><td>{% if c.key %}<a href="/companies/{{ c.key }}">{{ c.company }}</a>{% else %}{{ c.company }}{% endif %}{% if c.fortune500 %} <span class="pill pill-f500">F500</span>{% endif %}</td>
+            <td>{{ (c.jobs) | num }}{{ '+' if c.capped }}</td><td>{{ (c.posted_7d) | num }}</td><td>{{ c.top_team or '' }}</td><td>{{ c.top_metro or '' }}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    <p class="muted">Top 50 of {{ t.companies }}; all of them in <a href="/data/v1/companies.csv">companies.csv</a>.</p>
+    {% if tr.companies %}
+    <h3>Biggest week-over-week changes (since {{ tr.base_date }})</h3>
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Company</th><th>{{ tr.base_date }}</th><th>{{ t.as_of }}</th><th>Change</th></tr></thead>
+        <tbody>{% for c in (tr.companies[:10] + tr.companies[-10:]) | unique(attribute='company') %}
+        <tr><td>{% if c.key %}<a href="/companies/{{ c.key }}">{{ c.company }}</a>{% else %}{{ c.company }}{% endif %}</td><td>{{ (c['from']) | num }}</td><td>{{ (c.to) | num }}</td><td>{{ '%+.1f' | format(c.pct) }}%</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    {% endif %}
+</section>
+
+<section class="content-section">
+    <h2>Where: metros</h2>
+    {{ chart(charts['hiring-index-metros'], 'hiring-index-metros', 'Open roles by US metro area.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Metro</th><th>Open roles</th><th>With pay</th><th>Median pay</th><th>Top employers</th></tr></thead>
+        <tbody>{% for m in s.metros %}
+        <tr><td>{% if m.page %}<a href="{{ m.page }}">{{ m.name }}</a>{% else %}{{ m.name }}{% endif %}</td><td>{{ (m.jobs) | num }}</td><td>{{ m.pay_pct }}%</td>
+            <td>{% if m.pay %}${{ m.pay.median_k }}K{% endif %}</td><td>{{ m.top_companies | join(', ') }}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+
+<section class="content-section">
+    <h2>What: functions</h2>
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Function</th><th>Open roles</th><th>Share</th><th>With pay</th><th>Remote</th></tr></thead>
+        <tbody>{% for r in s.teams %}
+        <tr><td>{{ r.team }}</td><td>{{ (r.jobs) | num }}</td><td>{{ (100 * r.jobs / t.jobs) | round | int }}%</td><td>{{ r.pay_pct }}%</td><td>{{ r.remote_pct }}%</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    <p>See the newest roles in the <a href="/weekly/{{ weekly_latest }}">weekly digest</a> or browse <a href="/roles/software-engineer">software engineer</a>, <a href="/roles/product-manager">product manager</a> and <a href="/roles/sales-representative">sales</a> jobs.</p>
+</section>
+{% endblock %}
+{% block methodology %}
+<p><strong>Open roles</strong> are the postings on each company's careers page after the nightly sync. <strong>Posted in the last 7 days</strong> uses the date the employer's board gives (Workday says "Posted N days ago", Ashby, Lever and the company sites give a date); old Greenhouse rows carry only a last-updated date and are left out of that count. <strong>Week over week</strong> compares tonight's counts with the snapshot saved seven days earlier (history.csv). Functions are assigned from job titles with fixed keyword rules; "Other" is everything the rules don't match (many Fortune 500 titles such as store, nursing or plant roles).</p>
+{% endblock %}

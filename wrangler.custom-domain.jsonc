@@ -1,0 +1,19 @@
+{
+  // Use ONLY after a custom domain is attached to this Worker (see marketing/backlinks.md, "Custom domain").
+  // Same static assets as wrangler.jsonc, plus worker/canonical.js running first so every
+  // *.workers.dev URL 301s to the same path on CANONICAL_HOST. To switch:
+  //   1. set CANONICAL_HOST=jobs.example.com in ~/.config/jobfinder-ats/env (the build then writes
+  //      canonicals, sitemaps, robots.txt, feeds and JSON-LD for that host);
+  //   2. put the same host in "vars" below and copy this file over wrangler.jsonc.
+  "name": "fortune500-jobs",
+  "compatibility_date": "2026-12-08",
+  "main": "worker/canonical.js",
+  "vars": { "CANONICAL_HOST": "" },
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

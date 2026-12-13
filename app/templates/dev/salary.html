@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs, cite_box with context %}
+{% block title %}{{ label }} Salary in the US: ${{ pay.median_k }}K Median from {{ pay.n | num }} Job Postings ({{ t.as_of[:7] }}){% endblock %}
+{% block meta_description %}{{ label }} pay published on {{ pay.n | num }} US job postings at top companies: median ${{ pay.median_k }}K, middle half ${{ pay.p25_k }}K–${{ pay.p75_k }}K a year, by metro, level and company. Updated nightly.{% endblock %}
+{% block og_title %}{{ label }} salary in the US: ${{ pay.median_k }}K median{% endblock %}
+{% block og_description %}Published {{ label }} pay ranges by metro, level and company, from live US postings.{% endblock %}
+{% block extra_head %}<script type="application/ld+json">{{ ld | tojson }}</script>{% endblock %}
+{% block content %}
+<article class="content-page report">
+    {{ breadcrumbs([("US jobs", "/"), ("Software engineering", "/dev"), (label ~ " jobs", "/dev/" ~ slug), ("Salary", None)]) }}
+    <p class="report-kicker">Data as of <time datetime="{{ t.as_of }}">{{ t.as_of }}</time> · rebuilt nightly</p>
+    <h1>{{ label }} Salary in the US</h1>
+    <p class="lede">{{ pay.n | num }} of {{ jobs_n | num }} open US {{ label }} postings publish a pay range. The median midpoint is ${{ pay.median_k }}K a year; the middle half runs from ${{ pay.p25_k }}K to ${{ pay.p75_k }}K, and the typical posted range is ${{ pay.median_low_k }}K–${{ pay.median_high_k }}K.</p>
+    <div class="metric-grid">
+        <div class="metric-card"><div class="metric-number">${{ pay.median_k }}K</div><div class="metric-label">Median</div></div>
+        <div class="metric-card"><div class="metric-number">${{ pay.p25_k }}K</div><div class="metric-label">25th percentile</div></div>
+        <div class="metric-card"><div class="metric-number">${{ pay.p75_k }}K</div><div class="metric-label">75th percentile</div></div>
+        <div class="metric-card"><div class="metric-number">{{ pay.n | num }}</div><div class="metric-label">Postings with pay</div></div>
+    </div>
+    {% for title, rows, col in ((label ~ " pay by metro", by_metro, "Metro"), (label ~ " pay by level", by_level, "Level (from title)")) if rows %}
+    <section class="content-section">
+        <h2>{{ title }}</h2>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>{{ col }}</th><th>n</th><th>25th pct</th><th>Median</th><th>75th pct</th><th>Typical range</th></tr></thead>
+            <tbody>{% for m in rows %}<tr><td>{{ m.name }}</td><td>{{ m.n | num }}</td><td>${{ m.p25_k }}K</td><td>${{ m.median_k }}K</td><td>${{ m.p75_k }}K</td><td>${{ m.median_low_k }}K–${{ m.median_high_k }}K</td></tr>{% endfor %}</tbody>
+        </table></div>
+    </section>
+    {% endfor %}
+    {% if companies %}
+    <section class="content-section">
+        <h2>{{ label }} pay by company</h2>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Company</th><th>n</th><th>Median</th><th>Typical range</th></tr></thead>
+            <tbody>{% for c in companies %}<tr><td>{% if c.key and live_company(c.key) %}<a href="/companies/{{ c.key }}">{{ c.company }}</a>{% else %}{{ c.company }}{% endif %}</td><td>{{ c.n }}</td><td>${{ c.median_k }}K</td><td>${{ c.median_low_k }}K–${{ c.median_high_k }}K</td></tr>{% endfor %}</tbody>
+        </table></div>
+    </section>
+    {% endif %}
+    <section class="content-section methodology" id="methodology">
+        <h2>Methodology</h2>
+        <p>Midpoints of published yearly pay ranges (hourly x 2,080) on open US software postings that {{ 'name ' ~ label.replace(' Developer', '') if label.endswith(' Developer') else 'are classified as ' ~ label }} roles, from the employers' own careers pages. Rows need at least {{ min_pay }} postings with pay. Base pay only; posted ranges usually exclude bonus and equity. Postings that state pay over-represent states with pay transparency laws. See all <a href="/dev/{{ slug }}">open {{ label }} jobs</a> or the <a href="/reports/developer-pay">Developer Pay Transparency Index</a>.</p>
+    </section>
+    {{ cite_box(label ~ " Salary in the US", page_url, t.as_of) }}
+</article>
+{% endblock %}

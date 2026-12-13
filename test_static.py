@@ -13,7 +13,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "scripts"))
 
-from app import blog, jobdata, sourcer  # noqa: E402
+from app import blog, jobdata, reports, sourcer  # noqa: E402
 import build_static  # noqa: E402
 
 SITE = "https://jobs.example.org"
@@ -52,6 +52,7 @@ CRITERIA = [
     {"loc": "tx"}, {"loc": "Texas"}, {"loc": "california"}, {"loc": "usa"}, {"loc": "brooklyn"},
     {"q": "nothing-matches-this"}, {"loc": "  remote  "}, {"pay": 100}, {"pay": 125}, {"pay": 200},
     {"visa": True}, {"visa": True, "pay": 100}, {"mode": ["hybrid"]},
+    {"dev": True}, {"dev": True, "q": "engineer"}, {"fam": "software-engineering"}, {"stack": "python"},
 ]
 QUERIES = [("", ""), ("product manager", ""), ("Product-Manager", "bay area"), ("", "SF"),
            ("", "san francisco"), ("engineer", ""), ("ENGINEERING", "remote"), ("sales representative", ""),
@@ -83,7 +84,9 @@ class StaticBuildTest(unittest.TestCase):
                        mock.patch.object(jobdata, "LOCATION_MIN_JOBS", 4),
                        mock.patch.dict(sourcer.FETCHERS, {"fake": fake_board}),
                        mock.patch.object(jobdata, "FIRST_SHARD_ROWS", 3),
-                       mock.patch.object(jobdata, "SHARD_ROWS", 4)]
+                       mock.patch.object(jobdata, "SHARD_ROWS", 4),
+                       mock.patch.object(reports, "DEV_MIN_JOBS", 2),
+                       mock.patch.object(reports, "DEV_MIN_COMBO", 2)]
         for p in cls.patches:
             p.start()
         companies = {"fakeco": {"name": "FakeCo", "ats": "fake", "slug": "fakeco"},
@@ -113,11 +116,99 @@ class StaticBuildTest(unittest.TestCase):
             self.assertIsNotNone(build_static.resolve(self.dist, loc[len(SITE):] or "/"), loc)
         for path in ("/", "/about", "/sourcer", "/blog", "/blog/page/2", "/blog/post-3",
                      "/companies/fakeco", "/roles/product-manager", "/locations/san-francisco", "/locations/texas",
-                     "/locations/new-york", "/locations/remote", "/weekly/2026-12-07"):
+                     "/locations/new-york", "/locations/remote", "/reports", "/reports/pay-transparency",
+                     "/reports/visa-sponsorship", "/reports/hiring-index", "/reports/remote-work",
+                     "/reports/salaries", "/open-data", "/embed-jobs"):
             self.assertIn(SITE + (path if path != "/" else "/"), locs)
+        # Thin weekly digests (< WEEKLY_THIN_JOBS) and the embed frame are built but noindex and unlisted.
+        self.assertNotIn(SITE + "/weekly/2026-12-07", locs)
+        self.assertIn('content="noindex, follow"', (self.dist / "weekly" / "2026-12-07.html").read_text())
+        self.assertNotIn(SITE + "/embed", locs)
+        self.assertIn('content="noindex, follow"', (self.dist / "embed.html").read_text())
         for gone in ("/companies/stripe", "/locations/bengaluru", "/locations/london", "/locations/seattle",
                      "/locations/denver"):
             self.assertNotIn(SITE + gone, locs)    # no US jobs / too few: no page, nothing in the sitemap
+
+    def test_report_pages_have_dataset_ld_cite_box_and_charts(self):
+        for slug in ("pay-transparency", "visa-sponsorship", "hiring-index", "remote-work", "salaries"):
+            html = (self.dist / "reports" / f"{slug}.html").read_text()
+            blocks = [json.loads(chunk.split("</script>", 1)[0])
+                      for chunk in html.split('<script type="application/ld+json">')[1:]]
+            types = [b.get("@type") for b in blocks]
+            self.assertIn("Dataset", types, slug)
+            self.assertIn("BreadcrumbList", types, slug)
+            ds = next(b for b in blocks if b.get("@type") == "Dataset")
+            self.assertEqual(ds["url"], f"{SITE}/reports/{slug}")
+            self.assertTrue(all(d["contentUrl"].startswith(SITE + "/data/v1/") for d in ds["distribution"]))
+            self.assertIn("Cite or embed this", html)
+            self.assertIn(f'<a href="{SITE}/reports/{slug}">', html)       # ready-made attribution link
+            self.assertIn("<svg", html)
+            self.assertIn("Methodology", html)
+        self.assertTrue((self.dist / "reports.html").is_file())
+        self.assertTrue((self.dist / "open-data.html").is_file())
+        self.assertIn("/charts/pay-transparency-by-state.svg", (self.dist / "reports" / "pay-transparency.html").read_text())
+
+    def test_open_data_widgets_badges_and_headers(self):
+        companies = json.loads((self.dist / "data" / "v1" / "companies.json").read_text())
+        self.assertEqual({r["company"] for r in companies["rows"]}, {"FakeCo", "Other Inc"})
+        self.assertEqual(companies["license"], "CC BY 4.0")
+        self.assertTrue((self.dist / "data" / "v1" / "companies.csv").read_text().startswith("company,"))
+        feed = json.loads((self.dist / "data" / "v1" / "jobs" / "company" / "fakeco.json").read_text())
+        self.assertEqual(feed["total"], TOTAL // 2)
+        self.assertLessEqual(len(feed["jobs"]), 10)
+        self.assertTrue(all(j["url"].startswith(SITE + "/") for j in feed["jobs"]))   # links back to us
+        self.assertTrue((self.dist / "data" / "v1" / "jobs" / "location" / "remote.json").is_file())
+        badge = (self.dist / "badges" / "fakeco.svg").read_text()
+        self.assertIn(f"FakeCo is hiring", badge)
+        self.assertIn(f"{TOTAL // 2} open US roles", badge)
+        self.assertFalse((self.dist / "badges" / "stripe.svg").exists())            # no US jobs: no badge
+        headers = (self.dist / "_headers").read_text()
+        self.assertIn("/data/v1/*\n  Access-Control-Allow-Origin: *", headers)
+        self.assertIn("/static/widget.js", headers)
+        self.assertTrue((self.dist / "static" / "widget.js").is_file())
+        embed = (self.dist / "embed-jobs.html").read_text()
+        self.assertIn("data-f5-jobs", embed)
+
+    def test_site_wide_structured_data_and_meta(self):
+        home = (self.dist / "index.html").read_text()
+        graph = json.loads(home.split('<script type="application/ld+json">', 1)[1].split("</script>", 1)[0])["@graph"]
+        org, site = graph
+        self.assertEqual(org["@type"], "Organization")
+        self.assertEqual(site["potentialAction"]["target"]["urlTemplate"], f"{SITE}/?q={{search_term_string}}")
+        self.assertIn(f'<meta property="og:image" content="{SITE}/static/og-default.png">', home)
+        self.assertNotIn("@import", (self.dist / "static" / "style.css").read_text())
+        company = (self.dist / "companies" / "fakeco.html").read_text()
+        self.assertIn('"@type": "BreadcrumbList"', company)
+        self.assertIn('id="hiring-data"', company)
+        self.assertIn(f"{SITE}/badges/fakeco.svg", company)
+        not_found = (self.dist / "404.html").read_text()
+        self.assertNotIn('rel="canonical"', not_found)
+        self.assertIn('content="noindex"', not_found)
+
+    def test_dev_pages(self):
+        hub = (self.dist / "dev.html").read_text()
+        self.assertIn("Software engineering jobs in the US", hub)
+        self.assertIn("Not a developer?", hub)                                   # everything else one click away
+        self.assertTrue((self.dist / "dev" / "devops-sre.html").is_file())        # SRE x 2 boards
+        self.assertTrue((self.dist / "dev" / "data-engineering.html").is_file())
+        self.assertFalse((self.dist / "dev" / "backend.html").exists())            # /roles/backend-engineer covers it
+        self.assertTrue((self.dist / "dev" / "remote.html").is_file())
+        sre = (self.dist / "dev" / "devops-sre.html").read_text()
+        self.assertIn("DevOps, SRE &amp; Platform Engineer Jobs in the US", sre)
+        self.assertIn('"@type": "BreadcrumbList"', sre)
+        self.assertTrue((self.dist / "dev" / "data-engineering" / "san-francisco.html").is_file())   # family x metro
+        self.assertFalse((self.dist / "dev" / "devops-sre" / "seattle.html").exists())   # no Seattle page: no combo
+        for slug in ("developer-pay", "stack-demand", "dev-visa-sponsorship", "dev-remote"):
+            self.assertIn("Dataset", (self.dist / "reports" / f"{slug}.html").read_text())
+        self.assertTrue((self.dist / "data" / "v1" / "dev_stacks.csv").is_file())
+        home = (self.dist / "index.html").read_text()
+        self.assertIn('href="/dev"', home)
+        self.assertIn("US software engineering jobs", home)
+
+    def test_seo_audit_finds_no_duplicate_titles_or_bad_canonicals(self):
+        # The fixture's markdown posts all share description "d"; everything else must be unique.
+        problems = [p for p in build_static.seo_audit(self.dist) if not p.startswith("/blog/post-")]
+        self.assertEqual(problems, [])
 
     def test_internal_links_resolve_without_redirects(self):
         self.assertEqual(build_static.check(self.dist), [])
@@ -185,8 +276,12 @@ class StaticBuildTest(unittest.TestCase):
         self.assertEqual(by_id["fakeco-11"]["geo"], "new-york ny")      # Brooklyn
         self.assertEqual(sum(1 for j in decoded if j["key"]), 12)  # JOB_PAGE_CAP
         shard = json.loads(files[1].read_text())
-        self.assertEqual(set(shard), {"v", "c", "l", "f", "s", "u", "g", "j"})
-        self.assertEqual(shard["v"], 3)
+        self.assertEqual(set(shard), {"v", "c", "l", "f", "s", "u", "b", "g", "p", "t", "d", "k", "j"})
+        self.assertEqual(shard["v"], 4)
+        stored = {j["id"]: j for j in sourcer.search_jobs()}
+        for j in decoded:   # dates survive the first_seen table and posted delta
+            self.assertEqual(j["first_seen"], jobdata.to_ts(stored[j["id"]]["first_seen"]))
+            self.assertEqual(j["posted"], jobdata.to_ts(stored[j["id"]].get("posted")) or j["first_seen"])
         for f in files:
             self.assertNotIn("About the role", f.read_text())       # no descriptions in shards
 
@@ -316,13 +411,29 @@ class StaticBuildTest(unittest.TestCase):
         self.assertEqual(out["labels"][9], "Updated today")
         self.assertEqual(out["labels"][22], "Found 3d ago")
 
+    def test_dev_shards_hold_the_software_jobs(self):
+        feed = json.loads((self.dist / "index.html").read_text().split(
+            "window.JOB_FEED = ", 1)[1].split(";</script>", 1)[0])
+        files = sorted((self.dist / "data").glob("dev-*.json"), key=lambda f: int(f.stem.split("-")[1]))
+        self.assertEqual(len(files), len(feed["devShards"]))
+        dev = [j for f in files for j in jobdata.decode(json.loads(f.read_text()))]
+        everything = self.all_jobs()
+        self.assertTrue(dev)
+        self.assertEqual(len(dev), feed["devTotal"])
+        self.assertEqual(dev, [j for j in everything if j["family"]])   # same rows, same order, same fields
+        self.assertLess(len(dev), len(everything))
+        for crit in ({"dev": True}, {"stack": "python"}, {"fam": "software-engineering", "q": "engineer"}):
+            self.assertEqual(jobdata.filter_rows(dev, crit, NOW), jobdata.filter_rows(everything, crit, NOW))
+        self.assertIn('id="stack"', (self.dist / "index.html").read_text())
+        self.assertIn("python", [x[0] for x in feed["stacks"]])
+
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_query_string_round_trip(self):
         script = """
         const js = require(process.argv[1]);
         const [crits, strings] = JSON.parse(process.argv[3]);
         const full = c => Object.assign({q: '', loc: '', posted: 0, exp: [], mode: [], co: '', f500: false, pay: 0,
-                                         visa: false, sort: '', view: ''}, c);
+                                         visa: false, dev: false, fam: '', stack: '', sort: '', view: ''}, c);
         console.log(JSON.stringify({
             crits: crits.map(c => js.parseQuery(js.buildQuery(full(c)))),
             strings: strings.map(s => js.buildQuery(js.parseQuery(s))),
@@ -331,17 +442,18 @@ class StaticBuildTest(unittest.TestCase):
         crits = [{}, {"q": "senior product manager", "loc": "Bay Area", "posted": 7, "exp": ["senior", "lead"],
                       "mode": ["remote", "hybrid"], "co": "Stripe & Co", "f500": True, "pay": 150, "visa": True,
                       "sort": "recent", "view": "saved"},
-                 {"q": "c++ / ml", "loc": "New York, NY"}, {"posted": 1}, {"view": "new"}]
-        strings = ["", "?q=pm&loc=nyc&posted=3&exp=intern,mid&mode=onsite&co=Zeta&f500=1&pay=100&visa=1&sort=relevance&view=applied",
+                 {"q": "c++ / ml", "loc": "New York, NY"}, {"posted": 1}, {"view": "new"},
+                 {"dev": True, "fam": "ml-ai", "stack": "python"}]
+        strings = ["", "?dev=1&fam=backend&stack=go", "?dev=yes&fam=<b>&stack=Py thon", "?q=pm&loc=nyc&posted=3&exp=intern,mid&mode=onsite&co=Zeta&f500=1&pay=100&visa=1&sort=relevance&view=applied",
                    "?posted=5&exp=boss,senior,senior&mode=moon&f500=yes&pay=99&visa=yes&sort=random&view=everything",
                    "?q=++spaced++&loc="]
         out = self.node(script, json.dumps([crits, strings]))
         empty = {"q": "", "loc": "", "posted": 0, "exp": [], "mode": [], "co": "", "f500": False, "pay": 0, "visa": False,
-                 "sort": "", "view": ""}
+                 "dev": False, "fam": "", "stack": "", "sort": "", "view": ""}
         for crit, back in zip(crits, out["crits"]):
             self.assertEqual(back, dict(empty, **crit))
         self.assertEqual(out["strings"], [
-            "", "?q=pm&loc=nyc&posted=3&exp=intern,mid&mode=onsite&co=Zeta&f500=1&pay=100&visa=1&sort=relevance&view=applied",
+            "", "?dev=1&fam=backend&stack=go", "", "?q=pm&loc=nyc&posted=3&exp=intern,mid&mode=onsite&co=Zeta&f500=1&pay=100&visa=1&sort=relevance&view=applied",
             "?exp=senior", "?q=spaced"])
 
     def test_detail_pages_have_valid_job_posting_json_ld(self):
@@ -359,7 +471,14 @@ class StaticBuildTest(unittest.TestCase):
             blocks = [json.loads(chunk.split("</script>", 1)[0])
                       for chunk in html.split('<script type="application/ld+json">')[1:]]
             postings = [b for b in blocks if b.get("@type") == "JobPosting"]
+            if "<h2>Job description</h2>" not in html:   # no description: no markup, noindex
+                self.assertEqual(postings, [], f.stem)
+                self.assertIn('<meta name="robots" content="noindex, follow">', html)
+                continue
             self.assertEqual(len(postings), 1, f.stem)
+            self.assertNotIn('content="noindex', html)
+            self.assertEqual([b for b in blocks if b.get("@type") == "BreadcrumbList"][0]["itemListElement"][-1]["item"],
+                             f"{SITE}/jobs/{f.stem}")
             lds[f.stem] = postings[0]
         for stem, ld in lds.items():
             for field in ("title", "description", "datePosted", "hiringOrganization"):
@@ -419,9 +538,9 @@ class StaticBuildTest(unittest.TestCase):
 
     def test_job_sitemap_lists_every_detail_page(self):
         locs = build_static.LOC_RE.findall((self.dist / "sitemap-jobs.xml").read_text())
-        self.assertEqual(len(locs), 12)
-        self.assertEqual({loc[len(SITE) + len("/jobs/"):] for loc in locs},
-                         {f.stem for f in (self.dist / "jobs").glob("*.html")})
+        with_desc = {f.stem for f in (self.dist / "jobs").glob("*.html") if "<h2>Job description</h2>" in f.read_text()}
+        self.assertEqual(len(with_desc), 8)       # pages without a description are noindex, not listed
+        self.assertEqual({loc[len(SITE) + len("/jobs/"):] for loc in locs}, with_desc)
         self.assertIn("<lastmod>2026-12-09</lastmod>", (self.dist / "sitemap-jobs.xml").read_text())
 
     def test_detail_pages_are_byte_identical_a_day_later(self):

@@ -1,0 +1,20 @@
+{# Key facts + cards for a set of dev jobs (context from dev_page_context). #}
+<div class="metric-grid">
+    <div class="metric-card"><div class="metric-number">{{ total | num }}</div><div class="metric-label">Open roles</div></div>
+    <div class="metric-card"><div class="metric-number">{{ n_companies }}</div><div class="metric-label">Companies</div></div>
+    <div class="metric-card"><div class="metric-number">{% if pay %}${{ pay.median_k }}K{% else %}n/a{% endif %}</div><div class="metric-label">Median published pay</div></div>
+    <div class="metric-card"><div class="metric-number">{{ (100 * remote / total) | round | int if total else 0 }}%</div><div class="metric-label">Remote</div></div>
+</div>
+<section class="content-section dev-facts">
+    <h2>At a glance</h2>
+    <ul>
+        <li><strong>Top hiring companies:</strong> {% for c, n in companies %}{% if live_company(jobdata_keys.get(c)) %}<a href="/companies/{{ jobdata_keys.get(c) }}">{{ c }}</a>{% else %}{{ c }}{% endif %} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}.</li>
+        {% if top_stacks %}<li><strong>Stacks named most:</strong> {% for s, name, n in top_stacks %}{% if '/dev/' ~ s in dev_page_set %}<a href="/dev/{{ s }}">{{ name }}</a>{% else %}{{ name }}{% endif %} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}.</li>{% endif %}
+        <li><strong>Pay:</strong> {{ with_pay | num }} of {{ total | num }} postings ({{ (100 * with_pay / total) | round | int if total else 0 }}%) publish a range{% if pay %}; the middle half of midpoints runs ${{ pay.p25_k }}K–${{ pay.p75_k }}K a year{% endif %}.</li>
+        {% if visa_yes %}<li><strong>Visa sponsorship:</strong> {{ visa_yes }} postings say the employer sponsors work visas.</li>{% endif %}
+    </ul>
+</section>
+<section class="jobs-listing" aria-label="Job openings">
+    <p class="results-count">{{ total | num }} open role{{ 's' if total != 1 }}{% if total > cards | length %} · showing the {{ cards | length }} newest{% endif %}</p>
+    {% for job, v in cards %}{{ job_card(job, v) }}{% endfor %}
+</section>

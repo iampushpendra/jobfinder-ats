@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% block title %}Embed Live US Jobs on Your Site: Free Job Widget for Career Centers &amp; Bootcamps | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}Free, no-signup job widget: show live US openings at {{ t.companies }} Fortune 500 and top tech companies, by company, role or city, on your career center, bootcamp or blog page. Updated nightly.{% endblock %}
+{% block og_title %}Free job widget for career centers and bootcamps{% endblock %}
+{% block og_description %}Embed live US openings at top companies by company, role or city. One line of HTML, no signup.{% endblock %}
+{% block content %}
+<article class="content-page report">
+    {{ breadcrumbs([("US jobs", "/"), ("Embed jobs", None)]) }}
+    <h1>Embed live jobs for your students</h1>
+    <p class="lede">A free job list for career center pages, bootcamp portals, club sites and blogs: the newest US openings at {{ t.companies }} Fortune 500 and top tech companies, filtered by company, role or city, refreshed every night. No signup, no tracking cookies, no ads.</p>
+
+    <section class="content-section">
+        <h2>1. Pick what to show</h2>
+        <form class="embed-builder" id="embedBuilder" onsubmit="return false">
+            <label>Show jobs for
+                <select id="embedKind">
+                    <option value="role">a role</option>
+                    <option value="location">a city, state or remote</option>
+                    <option value="company">a company</option>
+                </select>
+            </label>
+            <label>Which one
+                <select id="embedSlug" data-role='{{ roles | tojson }}' data-location='{{ locations | tojson }}' data-company='{{ companies | tojson }}'>
+                    {% for slug, name in roles %}<option value="{{ slug }}">{{ name }}</option>{% endfor %}
+                </select>
+            </label>
+        </form>
+    </section>
+
+    <section class="content-section">
+        <h2>2. Copy the snippet</h2>
+        <p><strong>Script (recommended):</strong> renders the list right in your page, styled to fit, with links that open the posting.</p>
+        <textarea readonly rows="4" id="snippetScript"></textarea>
+        <p><strong>Or an iframe</strong>, if your CMS strips scripts (WordPress.com, some LMSs):</p>
+        <textarea readonly rows="4" id="snippetFrame"></textarea>
+        <p class="muted">Both snippets keep a plain "Jobs from Fortune 500 Job Board" credit link under the list. Please leave it in: it is what keeps the widget free.</p>
+    </section>
+
+    <section class="content-section">
+        <h2>Preview</h2>
+        <div id="embedPreview" class="embed-preview"><div data-f5-jobs="role:software-engineer"></div></div>
+    </section>
+
+    <section class="content-section">
+        <h2>Hiring badges</h2>
+        <p>Every company page has a "Company is hiring" badge (SVG, count updated nightly) for READMEs, newsletters and team pages:</p>
+        <p><img src="/badges/{{ companies[0][0] }}.svg" alt="{{ companies[0][1] }} is hiring" height="20"></p>
+        <textarea readonly rows="2"><a href="{{ site_url }}/companies/{{ companies[0][0] }}"><img src="{{ site_url }}/badges/{{ companies[0][0] }}.svg" alt="{{ companies[0][1] }} jobs in the US"></a></textarea>
+        <p>Swap <code>{{ companies[0][0] }}</code> for any company key from its URL on this site.</p>
+    </section>
+
+    <section class="content-section">
+        <h2>For career services teams</h2>
+        <ul>
+            <li><strong>Direct from the employer:</strong> every job links to the employer's own careers page; nothing is reposted, and closed roles drop off the next night.</li>
+            <li><strong>Pay and visa facts:</strong> salary ranges and visa sponsorship statements are shown when the employer publishes them, which helps international students filter early (<a href="/reports/visa-sponsorship">Visa Sponsorship Tracker</a>).</li>
+            <li><strong>Data for advising:</strong> our <a href="/reports">hiring reports</a> and <a href="/open-data">open data</a> are free to cite in student guides (CC BY 4.0).</li>
+            <li><strong>Accessible and light:</strong> plain HTML list, about 4 kB of script, no cookies.</li>
+        </ul>
+    </section>
+</article>
+{% endblock %}
+{% block scripts %}
+<script src="/static/widget.js?v={{ asset_v('widget.js') }}" defer></script>
+<script>
+(function () {
+    var kind = document.getElementById('embedKind'), slug = document.getElementById('embedSlug');
+    var base = {{ site_url | tojson }};
+    function fill() {
+        var items = JSON.parse(slug.dataset[kind.value]);
+        slug.innerHTML = items.map(function (it) { return '<option value="' + it[0] + '">' + it[1].replace(/</g, '&lt;') + '</option>'; }).join('');
+        update();
+    }
+    function update() {
+        var v = kind.value + ':' + slug.value, name = slug.options[slug.selectedIndex].text;
+        var credit = '<p style="font:12px sans-serif">Jobs from <a href="' + base + '/' + (kind.value === 'company' ? 'companies' : kind.value === 'role' ? 'roles' : 'locations') + '/' + slug.value + '">Fortune 500 Job Board</a></p>';
+        document.getElementById('snippetScript').value = '<div data-f5-jobs="' + v + '"></div>\n<script src="' + base + '/static/widget.js" async><\/script>\n' + credit;
+        document.getElementById('snippetFrame').value = '<iframe src="' + base + '/embed?jobs=' + encodeURIComponent(v) + '" title="' + name.replace(/"/g, '') + ' jobs" width="100%" height="520" style="border:0" loading="lazy"></iframe>\n' + credit;
+        var prev = document.getElementById('embedPreview');
+        prev.innerHTML = '<div data-f5-jobs="' + v + '"></div>';
+        if (window.F5Jobs) window.F5Jobs.render(prev.firstChild);
+    }
+    kind.addEventListener('change', fill);
+    slug.addEventListener('change', update);
+    update();
+})();
+</script>
+{% endblock %}

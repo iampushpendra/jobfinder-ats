@@ -1,0 +1,46 @@
+{% extends "reports/_layout.html" %}
+{% set cite_chart = 'visa-sponsorship-companies' %}
+{% set yes = s.companies | selectattr('visa_yes') | sort(attribute='visa_yes', reverse=true) | list %}
+{% set no = s.companies | selectattr('visa_no') | sort(attribute='visa_no', reverse=true) | list %}
+{% block title %}Visa Sponsorship Tracker: Which US Companies Say They Sponsor (H-1B) | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}{{ '{:,}'.format(t.visa_yes) }} US job postings at top companies say the employer sponsors work visas; {{ '{:,}'.format(t.visa_no) }} say it doesn't. Company-by-company tracker from live postings, updated nightly.{% endblock %}
+{% block og_title %}Visa Sponsorship Tracker: who says they sponsor{% endblock %}
+{% block og_description %}Which Fortune 500 and top tech companies' US job descriptions say they sponsor visas, and which say they don't.{% endblock %}
+{% block h1 %}Visa Sponsorship Tracker{% endblock %}
+{% block lede %}Of {{ '{:,}'.format(t.jobs) }} US job postings, {{ '{:,}'.format(t.visa_yes) }} say the employer will sponsor a work visa and {{ '{:,}'.format(t.visa_no) }} say it won't. The other {{ '{:,}'.format(t.visa_unknown) }} don't say. {{ yes | length }} companies have at least one posting that offers sponsorship.{% endblock %}
+{% block body %}
+<div class="metric-grid">
+    <div class="metric-card"><div class="metric-number">{{ (t.visa_yes) | num }}</div><div class="metric-label">Say they sponsor</div></div>
+    <div class="metric-card"><div class="metric-number">{{ (t.visa_no) | num }}</div><div class="metric-label">Say they don't</div></div>
+    <div class="metric-card"><div class="metric-number">{{ yes | length }}</div><div class="metric-label">Companies offering</div></div>
+    <div class="metric-card"><div class="metric-number">{{ no | length }}</div><div class="metric-label">Companies declining</div></div>
+</div>
+<section class="content-section">
+    <h2>Companies whose postings offer sponsorship</h2>
+    {{ chart(charts['visa-sponsorship-companies'], 'visa-sponsorship-companies', 'US postings that say the employer sponsors visas, top 15 companies.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Company</th><th>Say they sponsor</th><th>Say they don't</th><th>US postings</th></tr></thead>
+        <tbody>{% for c in yes %}
+        <tr><td>{% if c.key %}<a href="/companies/{{ c.key }}">{{ c.company }}</a>{% else %}{{ c.company }}{% endif %}</td><td>{{ (c.visa_yes) | num }}</td><td>{{ (c.visa_no) | num }}</td><td>{{ (c.jobs) | num }}{{ '+' if c.capped }}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+<section class="content-section">
+    <h2>Companies whose postings decline sponsorship</h2>
+    <p>Postings that say the role is not eligible for sponsorship, now or in the future (or that require US citizenship). Many companies offer sponsorship on some teams and not on others, so a company can appear in both tables.</p>
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Company</th><th>Say they don't</th><th>Say they sponsor</th><th>US postings</th></tr></thead>
+        <tbody>{% for c in no[:60] %}
+        <tr><td>{% if c.key %}<a href="/companies/{{ c.key }}">{{ c.company }}</a>{% else %}{{ c.company }}{% endif %}</td><td>{{ (c.visa_no) | num }}</td><td>{{ (c.visa_yes) | num }}</td><td>{{ (c.jobs) | num }}{{ '+' if c.capped }}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    {% if no | length > 60 %}<p class="muted">Showing 60 of {{ no | length }}; the full list is in <a href="/data/v1/companies.csv">companies.csv</a>.</p>{% endif %}
+</section>
+<section class="content-section">
+    <h2>Find sponsoring jobs</h2>
+    <p>The job search has a <a href="/?visa=1">"Sponsors visa" filter</a> that uses the same classification.</p>
+</section>
+{% endblock %}
+{% block methodology %}
+<p>Sponsorship is read from each posting's description. "Sponsors" means a sentence says the employer will sponsor or support a work visa (H-1B, TN, O-1, green card). "Doesn't" means a sentence says it is unable to sponsor, the role is not eligible, applicants must be authorized to work without sponsorship now or in the future, or US citizenship is required. Application-form questions ("Will you require sponsorship?"), export-control notices and event sponsorships are ignored. Postings without a description (about half of Workday postings each night) count as "doesn't say". Some companies put a sponsorship sentence in every posting's boilerplate, which is why their counts are high; check the individual posting before you apply. This is not immigration advice.</p>
+{% endblock %}

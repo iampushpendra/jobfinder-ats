@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
 
 {% block title %}{{ job.title }} at {{ job.company }}{% if job.location and job.location != 'Location not specified' %} — {{ job.location }}{% endif %}{% endblock %}
 {% block meta_description %}{{ meta }}{% endblock %}
@@ -14,11 +15,7 @@
 
 {% block content %}
 <article class="content-page job-detail" data-id="{{ job.id }}" data-seen="{{ v.first_seen }}">
-    <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/">US jobs</a>
-        <span aria-hidden="true">/</span>
-        {% if v.company_key %}<a href="/companies/{{ v.company_key }}">{{ job.company }}</a>{% else %}<span>{{ job.company }}</span>{% endif %}
-    </nav>
+    {{ breadcrumbs([("US jobs", "/"), (job.company, "/companies/" ~ v.company_key if v.company_key else None), (job.title, None)]) }}
 
     <div class="detail-top">
         <span class="monogram monogram-lg" aria-hidden="true">{{ (job.company or '?')|trim|first|upper }}</span>
@@ -83,6 +80,9 @@
             <a href="/">All US jobs</a>
             {% if v.company_key %}<a href="/companies/{{ v.company_key }}">{{ job.company }} jobs</a>{% endif %}
             {% if role_slug %}<a href="/roles/{{ role_slug }}">{{ role_name }} jobs</a>{% endif %}
+            {% if location_page %}<a href="/locations/{{ location_page[0] }}">Jobs in {{ location_page[1] }}</a>{% endif %}
+            {% if salary_page %}<a href="/reports/salaries/{{ salary_page }}">{{ role_name }} salaries</a>{% endif %}
+            {% if v.company_key %}<a href="/companies/{{ v.company_key }}#hiring-data">{{ job.company }} hiring data</a>{% endif %}
         </div>
     </section>
 </article>

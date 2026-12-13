@@ -1,0 +1,33 @@
+{% extends "reports/_layout.html" %}
+{% set cite_chart = 'salaries-by-role' %}
+{% set paid = s.roles | selectattr('pay') | list %}
+{% block title %}Salary Ranges by Role and US Metro, from Real Job Postings ({{ t.as_of[:7] }}) | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}Published pay ranges for software engineers, product managers, data scientists and 7 more roles across US metros, from {{ '{:,}'.format(t.with_pay) }} postings that state pay. Updated nightly.{% endblock %}
+{% block og_title %}Salary ranges by role and metro, from real US postings{% endblock %}
+{% block og_description %}Median, 25th and 75th percentile of published pay for ten roles across US metros.{% endblock %}
+{% block h1 %}Salary Ranges by Role and Metro{% endblock %}
+{% block lede %}What employers actually publish: pay quartiles for {{ paid | length }} common roles, from {{ '{:,}'.format(paid | sum(attribute='with_pay')) }} US postings that state a pay range, broken down by metro and seniority.{% endblock %}
+{% block body %}
+<section class="content-section">
+    <h2>By role, United States</h2>
+    {{ chart(charts['salaries-by-role'], 'salaries-by-role', 'Median midpoint of published yearly pay ranges.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Role</th><th>Postings with pay</th><th>25th pct</th><th>Median</th><th>75th pct</th><th>Typical range</th></tr></thead>
+        <tbody>{% for r in paid %}
+        <tr><td><a href="/reports/salaries/{{ r.role }}">{{ r.name }}</a></td><td>{{ (r.with_pay) | num }} of {{ (r.jobs) | num }}</td><td>${{ r.pay.p25_k }}K</td><td>${{ r.pay.median_k }}K</td><td>${{ r.pay.p75_k }}K</td><td>${{ r.pay.median_low_k }}K–${{ r.pay.median_high_k }}K</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+<section class="content-section">
+    <h2>Pay by metro</h2>
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Metro</th><th>Postings with pay</th><th>Median (all roles)</th><th>25th–75th pct</th></tr></thead>
+        <tbody>{% for m in s.metros if m.pay %}
+        <tr><td>{% if m.page %}<a href="{{ m.page }}">{{ m.name }}</a>{% else %}{{ m.name }}{% endif %}</td><td>{{ (m.with_pay) | num }}</td><td>${{ m.pay.median_k }}K</td><td>${{ m.pay.p25_k }}K–${{ m.pay.p75_k }}K</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+{% endblock %}
+{% block methodology %}
+<p>For every posting that states pay we take the range's midpoint as a yearly amount (hourly rates x 2,080) and report the 25th percentile, median and 75th percentile of those midpoints. "Typical range" is the median low end to the median high end. A statistic needs at least {{ min_pay }} postings. Roles are matched on titles (for example "software engineer", "software development engineer" and "software developer"). Base pay only: employers' ranges usually exclude bonus and equity, which matter a lot at tech companies. Postings that state pay are not a random sample, and pay-law states are overrepresented.</p>
+{% endblock %}

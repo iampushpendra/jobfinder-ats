@@ -1,0 +1,33 @@
+{% extends "reports/_layout.html" %}
+{% set cite_chart = 'stack-demand' %}
+{% set top = d.stacks[0] %}
+{% block title %}Stack Demand Index: Which Languages &amp; Clouds Fortune 500 Companies Hire For ({{ t.as_of[:7] }}){% endblock %}
+{% block meta_description %}{{ top.name }} appears in {{ top.share_pct }}% of {{ d.totals.jobs | num }} US software postings at top companies. Languages, frameworks and clouds named in live postings, Fortune 500 vs tech, updated nightly.{% endblock %}
+{% block og_title %}Stack Demand Index: {{ top.name }} leads US software postings{% endblock %}
+{% block og_description %}Which languages, frameworks and clouds Fortune 500 and top tech companies name in US software job postings.{% endblock %}
+{% block h1 %}Stack Demand Index{% endblock %}
+{% block lede %}Of {{ d.totals.jobs | num }} open US software engineering postings, {{ top.share_pct }}% name {{ top.name }}, {{ d.stacks[1].share_pct }}% {{ d.stacks[1].name }} and {{ d.stacks[2].share_pct }}% {{ d.stacks[2].name }}. Fortune 500 employers and tech companies ask for different things; the table splits them.{% endblock %}
+{% block body %}
+<section class="content-section">
+    <h2>Most-named stacks</h2>
+    {{ chart(charts['stack-demand'], 'stack-demand', 'Postings naming each stack, top 20.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Stack</th><th>Postings</th><th>Share</th><th>Fortune 500 share</th><th>Other cos. share</th><th>Median pay</th><th>Top employers</th></tr></thead>
+        <tbody>{% for s in d.stacks if s.jobs %}
+        <tr><td>{% if s.page %}<a href="{{ s.page }}">{{ s.name }}</a>{% else %}{{ s.name }}{% endif %}</td><td>{{ s.jobs | num }}</td><td>{{ s.share_pct }}%</td><td>{{ s.f500_share_pct }}%</td><td>{{ s.other_share_pct }}%</td>
+            <td>{% if s.pay %}${{ s.pay.median_k }}K{% endif %}</td><td>{{ s.top_companies | join(', ') }}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+<section class="content-section">
+    <h2>Week over week</h2>
+    {% if d.stack_trend.rows %}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Stack</th><th>{{ d.stack_trend.base_date }}</th><th>Now</th><th>Change</th></tr></thead>
+        <tbody>{% for r in d.stack_trend.rows %}<tr><td>{{ r.name }}</td><td>{{ r['from'] | num }}</td><td>{{ r.to | num }}</td><td>{{ '%+.1f' | format(r.pct) }}%</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">Week-over-week change appears once nightly stack snapshots are seven days apart (history.csv, dimension "stack").</p>{% endif %}
+</section>
+{% endblock %}
+{% block methodology %}{% include "reports/_dev_method.html" %}
+<p>"Fortune 500 share" is the share of Fortune 500 employers' software postings naming the stack; "other cos." the same for the other companies we track.</p>{% endblock %}

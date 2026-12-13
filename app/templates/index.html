@@ -1,17 +1,24 @@
 {% extends "base.html" %}
 {% from "_job_card.html" import job_card %}
 
-{% block title %}US Jobs at Fortune 500 & Top Tech Companies, with Salaries | Fortune 500 Job Board{% endblock %}
-{% block meta_description %}{{ '{:,}'.format(stats.total) }} open jobs in the United States at {{ stats.companies }} Fortune 500 and top tech companies, straight from their careers pages. Filter by city, state, salary, remote and visa sponsorship.{% endblock %}
-{% block og_title %}US Jobs at Fortune 500 & Top Tech Companies{% endblock %}
-{% block og_description %}{{ '{:,}'.format(stats.total) }} open US jobs from company careers pages, with salary ranges and visa sponsorship where stated.{% endblock %}
+{% block title %}US Software Engineering Jobs at Fortune 500 & Top Tech, with Salaries & Visa Sponsorship | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}{{ dev.jobs | num }} US software engineering jobs (and {{ stats.total | num }} jobs in all) at {{ stats.companies }} Fortune 500 and top tech companies, straight from their careers pages, with salary ranges and visa sponsorship. Filter by stack, city, remote and pay.{% endblock %}
+{% block og_title %}US software engineering jobs at Fortune 500 & top tech, straight from the source{% endblock %}
+{% block og_description %}{{ dev.jobs | num }} developer jobs from employers' own careers pages, with salaries and visa sponsorship. Every other US role at these companies too.{% endblock %}
 
 {% block body_class %}home{% endblock %}
 
 {% block content %}
 <section class="hero">
-    <h1>US jobs at the companies you want, straight from the source.</h1>
-    <p class="lede">Every open role in the United States at {{ stats.companies }} Fortune 500 and top tech companies, read from their own careers pages (Greenhouse, Lever, Ashby, Workday, and the Amazon, Apple, Microsoft and Netflix sites). Salary ranges and visa sponsorship are shown when the employer states them. Rebuilt every night, so closed roles drop off.</p>
+    <h1>US software engineering jobs at Fortune 500 &amp; top tech, straight from the source.</h1>
+    <p class="lede">{{ dev.jobs | num }} developer roles, from backend and ML to DevOps and mobile, read every night from the careers pages of {{ stats.companies }} Fortune 500 and top tech companies (Greenhouse, Lever, Ashby, Workday, and the Amazon, Apple, Microsoft and Netflix sites), with salary ranges and visa sponsorship when the employer states them. Every other US role at these companies is searchable too: {{ stats.total | num }} jobs in all.</p>
+    <nav class="dev-entry" aria-label="Developer jobs">
+        <a class="btn btn-solid" href="/dev">Browse {{ dev.jobs | num }} dev jobs</a>
+        <a class="btn btn-ghost" href="/?dev=1#searchForm">Search software jobs</a>
+        {% for f in dev_families %}<a class="chip-link" href="{{ f.page or f.role_page }}">{{ f.name }}</a>{% endfor %}
+        {% for s in dev_stacks %}<a class="chip-link" href="{{ s.page }}">{{ s.name }}</a>{% endfor %}
+        {% for k, name in (("remote", "Remote"), ("visa-sponsorship", "Visa sponsorship"), ("entry-level", "New grad")) if k in dev_pages %}<a class="chip-link" href="/dev/{{ k }}">{{ name }}</a>{% endfor %}
+    </nav>
 
     <div class="stats-bar reveal">
         <div class="stat-cell">
@@ -105,6 +112,18 @@
             </select>
         </label>
         <div class="filter-group">
+            <span class="filter-label">Software</span>
+            <label class="check"><input type="checkbox" id="dev"> Software jobs only</label>
+            <select id="fam" class="input" aria-label="Software role">
+                <option value="">Any software role</option>
+                {% for slug, name in feed.families %}<option value="{{ slug }}">{{ name }}</option>{% endfor %}
+            </select>
+            <select id="stack" class="input" aria-label="Stack">
+                <option value="">Any stack</option>
+                {% for slug, name in feed.stacks %}<option value="{{ slug }}">{{ name }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="filter-group">
             <span class="filter-label">Employer</span>
             <label class="check"><input type="checkbox" id="f500"> Fortune 500 only</label>
             <label class="check"><input type="checkbox" id="visa"> Sponsors visa</label>
@@ -145,6 +164,11 @@
 </div>
 
 <section class="browse-section browse-after" aria-label="Browse by category">
+    <p class="browse-eyebrow">Developer jobs by stack</p>
+    <div class="browse-grid">
+        {% for s in dev_stacks_all %}<a class="browse-card" href="{{ s.page }}"><span class="browse-label">{{ s.name }} jobs</span></a>{% endfor %}
+        <a class="browse-card" href="/reports/stack-demand"><span class="browse-label">Stack Demand Index</span></a>
+    </div>
     <p class="browse-eyebrow">Browse US jobs by role</p>
     <div class="browse-grid">
         {% for slug, name in roles %}<a class="browse-card" href="/roles/{{ slug }}"><span class="browse-label">{{ name }} jobs</span></a>{% endfor %}

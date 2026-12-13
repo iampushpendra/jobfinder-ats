@@ -2,21 +2,28 @@
 
 No server answers job queries: the home page embeds the first page of jobs, and
 "Load more" / filters read `data/jobs-<n>.json`. Shard 0 is small so the first
-fetch is quick; later shards hold SHARD_ROWS jobs each. Each shard is
-self-contained, with its own string tables:
+fetch is quick; later shards hold SHARD_ROWS jobs each. The software jobs alone
+are also written as `data/dev-<n>.json` (same format), so the "Software jobs" and
+stack filters download only those. Each shard is self-contained, with its own
+string tables:
 
-    {"v": 3, "c": [companies], "l": [locations], "f": [functions], "s": [sources],
-     "u": [url prefixes], "g": [geo tags], "j": [row, ...]}
+    {"v": 4, "c": [companies], "l": [locations], "f": [functions], "s": [sources],
+     "u": [[b, segment], ...] (url template heads = b[i] + segment), "b": [url bases], "g": [geo tags],
+     "p": [id prefixes], "t": [first_seen],
+     "d": [dev families], "k": [stack slugs], "j": [row, ...]}
 
-    row = [id, title, c, l, f, s, u, url_rest, fortune500, posted, first_seen, kind, key,
-           g, mode, visa, (pay_min, pay_max, pay_unit)]
+    row = [p, native_id, title, c, l, f, s, u, url_rest, fortune500, t, posted_delta, kind, key,
+           g, mode, visa, d, stacks, (pay_min, pay_max, pay_unit)]
 
-c/l/f/s/u/g are indexes into the tables and url = u[i] + url_rest. posted and
-first_seen are Unix seconds (posted falls back to first_seen), kind indexes
-DATE_KINDS, key is the detail page key ("" when the job has no page), g the
-job's state/metro tags (" ca san-francisco "), mode indexes MODE_CODES, visa
-indexes VISA_CODES, and the three pay numbers (pay_unit indexes PAY_UNITS) are
-present only when the posting states pay. Descriptions are never in shards.
+id = p[i] + native_id. url = u[i] + url_rest, then "`" becomes the native id, "^" the
+title in Workday's slug style and "|" in lowercase-slug style (Amazon, Apple); u = -1 means
+url_rest is the whole URL as is. first_seen = t[i] (Unix seconds; each sync stamps its rows
+with one time) and posted = first_seen - posted_delta. kind indexes DATE_KINDS, key is the
+detail page key ("" when the job has no page), g the job's state/metro tags
+(" ca san-francisco "), mode indexes MODE_CODES, visa VISA_CODES, d is 1 + the index of the
+job's software family in "d" (0: not a software job) and stacks a bitmask over "k". The three
+pay numbers (pay_unit indexes PAY_UNITS) are present only when the posting states pay.
+Descriptions are never in shards.
 
 static/jobs.js decodes shards and applies filter_rows() below in the browser;
 test_static.py checks the two give the same answers.
@@ -32,7 +39,7 @@ from . import enrich, geo, sourcer
 FIRST_SHARD_ROWS = 1000
 SHARD_ROWS = 5000
 HOME_PAGE_SIZE = 50
-SHARD_VERSION = 3
+SHARD_VERSION = 4
 
 # Job detail pages (/jobs/<slug>-<key>) are written for a capped, prioritised
 # subset: Cloudflare's free plan allows 20,000 static files and the rest of the
@@ -312,7 +319,7 @@ def filter_rows(jobs, crit, now, roles=ROLE_GROUPS, locations=LOCATION_GROUPS):
     """Decoded shard jobs (newest first) matching crit, in display order.
 
     crit: q, loc, posted (days, 0 = any), exp [levels], mode [modes], co, f500, pay ($K a year),
-    visa, sort.
+    visa, dev (software jobs only), fam (software family slug), stack (stack slug), sort.
     """
     q, co = crit.get("q") or "", norm(crit.get("co"))
     window = int(crit.get("posted") or 0) * 86400
@@ -325,6 +332,12 @@ def filter_rows(jobs, crit, now, roles=ROLE_GROUPS, locations=LOCATION_GROUPS):
         if crit.get("f500") and not j["fortune500"]:
             continue
         if crit.get("visa") and j.get("visa") != "yes":
+            continue
+        if crit.get("dev") and not j.get("family"):
+            continue
+        if crit.get("fam") and j.get("family") != crit["fam"]:
+            continue
+        if crit.get("stack") and crit["stack"] not in (j.get("stacks") or ()):
             continue
         if pay and annual_max(j) < pay:
             continue
@@ -365,15 +378,23 @@ def job_location_ld(job, mode):
     return {"jobLocation": places if len(places) > 1 else places[0]}
 
 
-def employment_type(title):
+_FULL_TIME_RE = re.compile(r"\bfull[- ]time\b", re.I)
+_PART_TIME_RE = re.compile(r"\bpart[- ]time\b", re.I)
+
+
+def employment_type(title, desc=""):
+    """INTERN / CONTRACTOR / PART_TIME from the title, else FULL_TIME when the description says
+    "full-time" and never "part-time"; None (omitted, not guessed) otherwise."""
     t = (title or "").lower()
     if re.search(r"\bintern(ship)?\b", t):
         return "INTERN"
     if re.search(r"\b(contract|contractor|freelance)\b", t):
         return "CONTRACTOR"
-    if re.search(r"\bpart[- ]time\b", t):
+    if _PART_TIME_RE.search(t):
         return "PART_TIME"
-    return None  # unknown: omitted rather than guessed
+    if desc and _FULL_TIME_RE.search(desc) and not _PART_TIME_RE.search(desc):
+        return "FULL_TIME"
+    return None
 
 
 # ── Detail pages ────────────────────────────────────────────────────
@@ -479,7 +500,22 @@ def meta_description(job, v, desc):
     return summary(job, v)
 
 
-def job_posting_ld(job, v, base_url, desc=""):
+def job_location_page(job):
+    """(slug, name) of the location page a job links to: its metro if that page exists, else its state."""
+    pages = set(location_pages())
+    tags = (job.get("geo") or "").split()
+    by_tag = {tag: slug for slug, (_, tag) in LOCATION_SLUGS.items()}
+    for want_metro in (True, False):
+        for t in tags:
+            slug = by_tag.get(t)
+            if slug and slug in pages and (t in METRO_NAMES) == want_metro and t != "remote":
+                return slug, LOCATION_SLUGS[slug][0]
+    if "remote" in tags and "remote" in pages:
+        return "remote", LOCATION_SLUGS["remote"][0]
+    return None
+
+
+def job_posting_ld(job, v, base_url, desc="", website=None):
     """schema.org JobPosting for a detail page, or None if a required field is missing.
 
     Follows Google's guidelines: only facts we have. Depends only on the job, never on the
@@ -497,13 +533,14 @@ def job_posting_ld(job, v, base_url, desc=""):
         "title": job["title"],
         "description": desc or f"<p>{_html_escape(summary(job, v))}</p>",
         "datePosted": datetime.fromtimestamp(posted, tz=timezone.utc).isoformat(timespec="seconds"),
-        "hiringOrganization": {"@type": "Organization", "name": job["company"]},
+        "hiringOrganization": {"@type": "Organization", "name": job["company"],
+                               **({"sameAs": website, "url": website} if website else {})},
         "directApply": False,
         "identifier": {"@type": "PropertyValue", "name": job["company"], "value": str(job["id"])},
         "url": base_url + v["detail"],
         **job_location_ld(job, v["mode"]),
     }
-    et = employment_type(job["title"])
+    et = employment_type(job["title"], desc)
     if et:
         ld["employmentType"] = et
     if job.get("salary_min") and job.get("salary_unit"):
@@ -532,67 +569,150 @@ def _split_url(url):
     return url[:cut], url[cut:]
 
 
-def encode(jobs, paths=None):
-    tables = {k: {} for k in "clfsug"}
-    paths = paths or {}
+URL_MARKS = "`^|"   # native id, Workday title slug, lowercase title slug
+
+
+def wd_slug(title):
+    return re.sub(r"[^A-Za-z0-9]", "-", title or "")
+
+
+def lower_slug(title):
+    return re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")
+
+
+def _split_id(job_id, url):
+    """(prefix, native): the shortest "xx-" prefix whose remainder appears in the URL."""
+    job_id = str(job_id)
+    cuts = [0] + [i + 1 for i, ch in enumerate(job_id) if ch == "-"]
+    for cut in cuts:
+        native = job_id[cut:]
+        if len(native) >= 4 and native in url:
+            return job_id[:cut], native
+    return "", job_id
+
+
+def _template(url, native, title):
+    """url with the native id and title slugs replaced by marks, or None to store it as is."""
+    if any(m in url for m in URL_MARKS) or not title.isascii():
+        return None
+    out = url
+    if len(native) >= 4 and native in out:
+        out = out.replace(native, "`")
+    for mark, slug in (("^", wd_slug(title)), ("|", lower_slug(title))):
+        if len(slug) >= 4 and slug in out:
+            out = out.replace(slug, mark)
+    return out
+
+
+def _fill(url, native, title):
+    return url.replace("`", native).replace("^", wd_slug(title)).replace("|", lower_slug(title))
+
+
+def encode(jobs, paths=None, dev=None):
+    """jobs -> one shard. dev: {id: (family, [stacks])} for software jobs (tech.dev_jobs)."""
+    from . import tech
+    families = [x[0] for x in tech.FAMILIES]
+    stack_slugs = [x[0] for x in tech.STACKS]
+    tables = {k: {} for k in "clfsugptb"}
+    paths, dev = paths or {}, dev or {}
 
     def idx(table, value):
-        return tables[table].setdefault(value or "", len(tables[table]))
+        return tables[table].setdefault(value if value is not None else "", len(tables[table]))
 
     rows = []
     for j in jobs:
-        prefix, rest = _split_url(j["url"])
+        prefix, native = _split_id(j["id"], j["url"])
+        templ = _template(j["url"], native, j["title"])
+        if templ is not None and _fill(templ, native, j["title"]) != j["url"]:
+            templ = None   # a mark would expand to something else: keep the URL as is
+        if templ is None or "/" not in templ:
+            u, rest = -1, j["url"]
+        else:
+            head, rest = _split_url(templ)
+            base, seg = _split_url(head[:-1])   # url heads share a base: ".../job/" + "Austin-TX/"
+            u = idx("u", (idx("b", base), seg + "/"))
         first = to_ts(j.get("first_seen"))
+        posted = to_ts(j.get("posted")) or first
         p = paths.get(j["id"])
         mode = work_mode(j["title"], j["location"], j.get("workplace"))
-        row = [j["id"], j["title"], idx("c", j["company"]), idx("l", j["location"]),
-               idx("f", j["function"]), idx("s", j["source"]), idx("u", prefix), rest,
-               1 if j["fortune500"] else 0, to_ts(j.get("posted")) or first, first,
+        fam, stk = dev.get(j["id"], (None, ()))
+        mask = sum(1 << stack_slugs.index(x) for x in stk if x in stack_slugs)
+        row = [idx("p", prefix), native, j["title"], idx("c", j["company"]), idx("l", j["location"]),
+               idx("f", j["function"]), idx("s", j["source"]), u, rest,
+               1 if j["fortune500"] else 0, idx("t", first), (first or 0) - (posted or 0),
                DATE_KINDS.index(j.get("date_kind") or "posted"), p.rsplit("-", 1)[-1].rsplit("/", 1)[-1] if p else "",
                idx("g", (j.get("geo") or "").strip()), MODE_CODES.index(mode),
-               VISA_CODES.index(j.get("visa") or "")]
+               VISA_CODES.index(j.get("visa") or ""), families.index(fam) + 1 if fam in families else 0, mask]
         if j.get("salary_min") and j.get("salary_unit"):
             row += [_num(j["salary_min"]), _num(j.get("salary_max") or j["salary_min"]),
                     PAY_UNITS.index(j["salary_unit"])]
         rows.append(row)
-    return {"v": SHARD_VERSION, **{k: list(t) for k, t in tables.items()}, "j": rows}
+    tables["u"] = {(b, seg): i for (b, seg), i in tables["u"].items()}
+    return {"v": SHARD_VERSION, **{k: [list(x) if k == "u" else x for x in t] for k, t in tables.items()},
+            "d": families, "k": stack_slugs,
+            "j": rows}
 
 
 def decode(shard):
     """Inverse of encode() (static/jobs.js decodeShard does the same in the browser)."""
-    c, l, f, s, u, g = (shard[k] for k in "clfsug")
+    c, l, f, s, g, p, t, d, k = (shard[x] for x in "clfsgptdk")
+    u = [shard["b"][b] + seg for b, seg in shard["u"]]
     out = []
     for r in shard["j"]:
-        pay = r[16:19] if len(r) > 16 else [None, None, 0]
-        out.append({"id": r[0], "title": r[1], "company": c[r[2]], "location": l[r[3]], "function": f[r[4]],
-                    "source": s[r[5]], "url": u[r[6]] + r[7], "fortune500": bool(r[8]),
-                    "posted": r[9], "first_seen": r[10], "kind": DATE_KINDS[r[11]], "key": r[12],
-                    "geo": g[r[13]], "mode": MODE_CODES[r[14]], "visa": VISA_CODES[r[15]],
+        pay = r[19:22] if len(r) > 19 else [None, None, 0]
+        native, title = r[1], r[2]
+        url = r[8] if r[7] < 0 else _fill(u[r[7]] + r[8], native, title)
+        first = t[r[10]] or None
+        out.append({"id": p[r[0]] + native, "title": title, "company": c[r[3]], "location": l[r[4]],
+                    "function": f[r[5]], "source": s[r[6]], "url": url, "fortune500": bool(r[9]),
+                    "posted": (first or 0) - r[11] or None, "first_seen": first, "kind": DATE_KINDS[r[12]],
+                    "key": r[13], "geo": g[r[14]], "mode": MODE_CODES[r[15]], "visa": VISA_CODES[r[16]],
+                    "family": d[r[17] - 1] if r[17] else "",
+                    "stacks": [x for i, x in enumerate(k) if r[18] >> i & 1],
                     "pay_min": pay[0], "pay_max": pay[1], "pay_unit": PAY_UNITS[pay[2]]})
     return out
 
 
-def shards(path=None):
-    """Every job, newest first (the home page order), split into encoded shards."""
-    jobs = sourcer.search_jobs(path=path)
-    paths = detail_index(path)["paths"]
+def _dev_rows(path=None):
+    from . import tech
+    return tech.dev_jobs(path)
+
+
+def _split(rows, encode_rows):
     out, start, size = [], 0, FIRST_SHARD_ROWS
-    while start < len(jobs) or not out:
-        out.append(encode(jobs[start:start + size], paths))
+    while start < len(rows) or not out:
+        out.append(encode_rows(rows[start:start + size]))
         start += size
         size = SHARD_ROWS
     return out
 
 
-def manifest(path=None):
-    """What the home page needs to find the shards: total and rows per shard."""
-    total = sourcer.count_jobs(path=path)
+def shards(path=None, stream="jobs"):
+    """Every job (stream "jobs") or every software job ("dev"), newest first, split into encoded shards."""
+    paths = detail_index(path)["paths"]
+    dev_rows = _dev_rows(path)
+    dev = {j["id"]: (j["_family"], j["_stacks"]) for j in dev_rows}
+    rows = dev_rows if stream == "dev" else sourcer.search_jobs(path=path)
+    return _split(rows, lambda chunk: encode(chunk, paths, dev))
+
+
+def _sizes(total):
     sizes, left, size = [], total, FIRST_SHARD_ROWS
     while left > 0 or not sizes:
         sizes.append(min(left, size))
         left -= size
         size = SHARD_ROWS
-    return {"total": total, "shards": sizes}
+    return sizes
+
+
+def manifest(path=None):
+    """What the home page needs to find the shards: total and rows per shard, for all jobs and for software jobs."""
+    from . import tech
+    total = sourcer.count_jobs(path=path)
+    dev_total = len(_dev_rows(path))
+    return {"total": total, "shards": _sizes(total), "devTotal": dev_total, "devShards": _sizes(dev_total),
+            "families": [[x[0], x[1]] for x in tech.FAMILIES],
+            "stacks": [[x[0], x[1]] for x in tech.STACKS]}
 
 
 def new_histogram(path=None, limit=60):
@@ -609,9 +729,22 @@ def top_companies(path=None, limit=10, counts=None):
     return [row["company"] for row in (counts or sourcer.counts(path))["by_company"][:limit]]
 
 
+_LOC_CACHE = {}
+
+
 def location_counts(path=None):
-    """{slug: jobs} for every location page candidate (one pass over the geo column)."""
-    conn = sourcer._connect(path or sourcer.db_path())
+    """{slug: jobs} for every location page candidate (one pass over the geo column, cached per DB state:
+    job pages link their location page, and the build renders ~15,000 of them)."""
+    path = path or sourcer.db_path()
+    stamp = (path, _db_stamp(path), tuple(LOCATION_SLUGS))
+    if stamp not in _LOC_CACHE:
+        _LOC_CACHE.clear()
+        _LOC_CACHE[stamp] = _location_counts(path)
+    return dict(_LOC_CACHE[stamp])
+
+
+def _location_counts(path):
+    conn = sourcer._connect(path)
     tally = {}
     for (g,) in conn.execute("SELECT geo FROM jobs WHERE geo IS NOT NULL"):
         for t in set(g.split()):

@@ -1,0 +1,33 @@
+{% extends "reports/_layout.html" %}
+{% set cite_chart = 'dev-remote-companies' %}
+{% block title %}Remote-Friendliness for Engineers: Remote Share of US Software Jobs by Company ({{ t.as_of[:7] }}){% endblock %}
+{% block meta_description %}{{ d.totals.remote_pct }}% of {{ d.totals.jobs | num }} US software engineering postings at top companies are remote, {{ d.totals.hybrid_pct }}% hybrid. By company, role family and stack, updated nightly.{% endblock %}
+{% block og_title %}Remote-friendliness for engineers: {{ d.totals.remote_pct }}% of software postings are remote{% endblock %}
+{% block og_description %}Remote, hybrid and on-site share of US software engineering postings by company, role family and stack.{% endblock %}
+{% block h1 %}Remote-Friendliness for Engineers{% endblock %}
+{% block lede %}{{ d.totals.remote_pct }}% of the {{ d.totals.jobs | num }} open US software engineering postings we track are remote and {{ d.totals.hybrid_pct }}% hybrid.{% if '/dev/remote' in dev_page_set %} Browse <a href="/dev/remote">remote software jobs</a>.{% endif %}{% endblock %}
+{% block body %}
+<section class="content-section">
+    <h2>By company</h2>
+    {{ chart(charts['dev-remote-companies'], 'dev-remote-companies', 'Companies with 20+ software postings, highest remote share.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Company</th><th>Software postings</th><th>Remote</th><th>Hybrid</th></tr></thead>
+        <tbody>{% for c in d.companies | sort(attribute='remote_pct', reverse=true) %}
+        <tr><td>{% if c.key and live_company(c.key) %}<a href="/companies/{{ c.key }}">{{ c.company }}</a>{% else %}{{ c.company }}{% endif %}</td><td>{{ c.jobs | num }}</td><td>{{ c.remote_pct }}%</td><td>{{ (100 * c.hybrid / c.jobs) | round | int }}%</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+<section class="content-section">
+    <h2>By role family</h2>
+    {{ chart(charts['dev-remote-families'], 'dev-remote-families', 'Remote share by role family.') }}
+</section>
+<section class="content-section">
+    <h2>By stack</h2>
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Stack</th><th>Postings</th><th>Remote</th><th>Remote jobs</th></tr></thead>
+        <tbody>{% for s in d.stacks if s.jobs >= 15 %}<tr><td>{% if s.page %}<a href="{{ s.page }}">{{ s.name }}</a>{% else %}{{ s.name }}{% endif %}</td><td>{{ s.jobs | num }}</td><td>{{ s.remote_pct }}%</td><td>{% if ('/dev/' ~ s.slug ~ '/remote') in dev_page_set %}<a href="/dev/{{ s.slug }}/remote">Remote {{ s.name }} jobs</a>{% endif %}</td></tr>{% endfor %}</tbody>
+    </table></div>
+</section>
+{% endblock %}
+{% block methodology %}{% include "reports/_dev_method.html" %}
+<p>Work mode is the employer's structured remote/hybrid/on-site field where the board has one, otherwise the location text.</p>{% endblock %}

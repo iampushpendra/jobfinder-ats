@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_job_card.html" import job_card %}
+{% from "_seo.html" import breadcrumbs with context %}
 
 {% block title %}New US Jobs {{ week_start }} — {{ week_end }} | Weekly Digest{% endblock %}
 {% block meta_description %}{{ total }} new US jobs posted the week of {{ week_start }} at Fortune 500 and top tech companies, from their careers pages.{% endblock %}
@@ -8,11 +9,7 @@
 
 {% block content %}
 <article class="content-page">
-    <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/">US jobs</a>
-        <span aria-hidden="true">/</span>
-        <span>Weekly Digest</span>
-    </nav>
+    {{ breadcrumbs([("US jobs", "/"), ("Weekly digest: " ~ week_start, None)]) }}
 
     <h1>New US Jobs: {{ week_start }} — {{ week_end }}</h1>
     <p class="lede">US openings first posted this week, from the companies' own careers pages. Every link goes to the official posting.</p>

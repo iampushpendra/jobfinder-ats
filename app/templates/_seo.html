@@ -1,0 +1,43 @@
+{# SEO helpers. Import with context: {% from "_seo.html" import breadcrumbs, cite_box, chart with context %} #}
+
+{# items: [(name, path or None)]; the last item is the current page. Renders the visible trail and BreadcrumbList JSON-LD. #}
+{% macro breadcrumbs(items) %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+    {% for name, path in items %}
+    {% if not loop.first %}<span aria-hidden="true">/</span>{% endif %}
+    {% if path and not loop.last %}<a href="{{ path }}">{{ name }}</a>{% else %}<span>{{ name }}</span>{% endif %}
+    {% endfor %}
+</nav>
+<script type="application/ld+json">{{ {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": breadcrumb_items(items)
+} | tojson }}</script>
+{% endmacro %}
+
+{# A "Cite this / embed this" box: ready-to-paste attribution with a followable link back. #}
+{% macro cite_box(title, url, as_of, chart_name=None) %}
+{% set link_html = '<a href="' ~ url ~ '">' ~ title ~ '</a>, Fortune 500 Job Board (data as of ' ~ as_of ~ ')' %}
+<section class="cite-box" aria-labelledby="cite-{{ chart_name or 'page' }}">
+    <h2 id="cite-{{ chart_name or 'page' }}">Cite or embed this</h2>
+    <p class="muted">Free to use under <a href="https://creativecommons.org/licenses/by/4.0/" rel="license">CC BY 4.0</a>: please credit with a link to this page.</p>
+    <label>Citation
+        <textarea readonly rows="2">Fortune 500 Job Board. "{{ title }}." Data as of {{ as_of }}. {{ url }}</textarea></label>
+    <label>HTML
+        <textarea readonly rows="2">Source: {{ link_html }}</textarea></label>
+    <label>Markdown
+        <textarea readonly rows="2">Source: [{{ title }}]({{ url }}), Fortune 500 Job Board (data as of {{ as_of }})</textarea></label>
+    {% if chart_name %}
+    <label>Embed the chart (SVG, updates nightly)
+        <textarea readonly rows="3"><a href="{{ url }}"><img src="{{ site_url }}/charts/{{ chart_name }}.svg" alt="{{ title }}" width="720" loading="lazy"></a><br>Source: {{ link_html }}</textarea></label>
+    {% endif %}
+    <button type="button" class="btn btn-ghost btn-sm" data-copy-all>Copy citation</button>
+</section>
+{% endmacro %}
+
+{% macro chart(svg, name, caption) %}
+<figure class="chart" id="chart-{{ name }}">
+    {{ svg | safe }}
+    <figcaption>{{ caption }} <a href="/charts/{{ name }}.svg">SVG</a></figcaption>
+</figure>
+{% endmacro %}
