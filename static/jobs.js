@@ -135,6 +135,9 @@ function filterJobs(jobs, crit, now, ctx) {
         if (windowSecs && now - j.posted > windowSecs) return false;
         if (crit.f500 && !j.fortune500) return false;
         if (crit.visa && j.visa !== 'yes') return false;
+        if (crit.dev && !j.family) return false;
+        if (crit.fam && j.family !== crit.fam) return false;
+        if (crit.stack && !(j.stacks || []).includes(crit.stack)) return false;
         if (pay && annualMax(j) < pay) return false;
         if (co && !norm(j.company).includes(co)) return false;
         if (loc && !whereMatch(j, loc, ctx.locations, ctx.usWide)) return false;
@@ -149,7 +152,7 @@ function filterJobs(jobs, crit, now, ctx) {
     return out;
 }
 
-// ?q=&loc=&posted=7&exp=senior,lead&mode=remote&co=&f500=1&pay=100&visa=1&sort=&view= <-> criteria
+// ?q=&loc=&posted=7&exp=senior,lead&mode=remote&co=&f500=1&pay=100&visa=1&dev=1&fam=&stack=&sort=&view= <-> criteria
 function parseQuery(search) {
     const p = new URLSearchParams(search || '');
     const list = (name, allowed) => (p.get(name) || '').split(',').filter(x => allowed.includes(x))
@@ -165,6 +168,9 @@ function parseQuery(search) {
         f500: p.get('f500') === '1',
         pay: PAY_STEPS.includes(pay) ? pay : 0,
         visa: p.get('visa') === '1',
+        dev: p.get('dev') === '1',
+        fam: /^[a-z0-9-]{1,40}$/.test(p.get('fam') || '') ? p.get('fam') : '',
+        stack: /^[a-z0-9-]{1,40}$/.test(p.get('stack') || '') ? p.get('stack') : '',
         sort: SORTS.includes(p.get('sort')) ? p.get('sort') : '',
         view: VIEWS.includes(p.get('view')) ? p.get('view') : '',
     };
@@ -181,22 +187,30 @@ function buildQuery(crit) {
     if (crit.f500) p.set('f500', '1');
     if (crit.pay) p.set('pay', String(crit.pay));
     if (crit.visa) p.set('visa', '1');
+    if (crit.dev) p.set('dev', '1');
+    if (crit.fam) p.set('fam', crit.fam);
+    if (crit.stack) p.set('stack', crit.stack);
     if (crit.sort) p.set('sort', crit.sort);
     if (crit.view) p.set('view', crit.view);
     const s = p.toString().replace(/%2C/g, ',');
     return s ? `?${s}` : '';
 }
 
-// jobdata.decode(): shard v3 rows.
+// jobdata.decode(): shard v4 rows (see the jobdata docstring).
+const wdSlug = t => String(t || '').replace(/[^A-Za-z0-9]/g, '-');
+const lowerSlug = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const fillUrl = (u, id, t) => u.replace(/`/g, () => id).replace(/\^/g, () => wdSlug(t)).replace(/\|/g, () => lowerSlug(t));
 function decodeShard(s) {
+    const heads = s.u.map(([b, seg]) => s.b[b] + seg);
     return s.j.map(r => {
-        const paid = r.length > 16;
+        const paid = r.length > 19, native = r[1], title = r[2], first = s.t[r[10]] || null;
         return {
-            id: r[0], title: r[1], company: s.c[r[2]], location: s.l[r[3]], function: s.f[r[4]],
-            source: s.s[r[5]], url: s.u[r[6]] + r[7], fortune500: !!r[8],
-            posted: r[9], first_seen: r[10], kind: KINDS[r[11]], key: r[12],
-            geo: s.g[r[13]], mode: MODE_CODES[r[14]], visa: VISA_CODES[r[15]],
-            pay_min: paid ? r[16] : null, pay_max: paid ? r[17] : null, pay_unit: PAY_UNITS[paid ? r[18] : 0],
+            id: s.p[r[0]] + native, title, company: s.c[r[3]], location: s.l[r[4]], function: s.f[r[5]],
+            source: s.s[r[6]], url: r[7] < 0 ? r[8] : fillUrl(heads[r[7]] + r[8], native, title), fortune500: !!r[9],
+            posted: ((first || 0) - r[11]) || null, first_seen: first, kind: KINDS[r[12]], key: r[13],
+            geo: s.g[r[14]], mode: MODE_CODES[r[15]], visa: VISA_CODES[r[16]],
+            family: r[17] ? s.d[r[17] - 1] : '', stacks: s.k.filter((_, i) => Math.floor(r[18] / 2 ** i) % 2),
+            pay_min: paid ? r[19] : null, pay_max: paid ? r[20] : null, pay_unit: PAY_UNITS[paid ? r[21] : 0],
         };
     });
 }
@@ -329,30 +343,38 @@ if (typeof document !== 'undefined') (function () {
     let shown = list.querySelectorAll('.job-card').length;  // server-rendered first page
     let seq = 0, cache = null;
 
-    // Shards load in order; all[] holds every job from the shards loaded so far.
-    const all = [], shardRows = [], shardPromises = [];
-    let loaded = 0;
-    function loadShard(i) {
-        if (!shardPromises[i]) {
-            shardPromises[i] = fetch(`/data/jobs-${i}.json?v=${encodeURIComponent(feed.version)}`)
-                .then(r => { if (!r.ok) throw new Error(`jobs-${i}.json: HTTP ${r.status}`); return r.json(); })
-                .then(decodeShard)
-                .catch(e => { shardPromises[i] = null; throw e; });
-        }
-        return shardPromises[i];
+    // Two shard streams: every job, and the software jobs alone (the "Software" filters need only those).
+    // Each loads in order; all holds every job from the shards loaded so far.
+    function makeStream(name, sizes) {
+        const st = { name, sizes, all: [], rows: [], promises: [], loaded: 0 };
+        st.loadShard = i => {
+            if (!st.promises[i]) {
+                st.promises[i] = fetch(`/data/${name}-${i}.json?v=${encodeURIComponent(feed.version)}`)
+                    .then(r => { if (!r.ok) throw new Error(`${name}-${i}.json: HTTP ${r.status}`); return r.json(); })
+                    .then(decodeShard)
+                    .catch(e => { st.promises[i] = null; throw e; });
+            }
+            return st.promises[i];
+        };
+        st.loadUpTo = async n => {
+            n = Math.min(n, sizes.length);
+            const tasks = [];
+            for (let i = st.loaded; i < n; i++) if (!st.rows[i]) tasks.push(st.loadShard(i).then(rows => { st.rows[i] = rows; }));
+            await Promise.all(tasks);
+            while (st.loaded < n && st.rows[st.loaded]) st.all.push(...st.rows[st.loaded++]);
+        };
+        return st;
     }
-    async function loadUpTo(n) {
-        n = Math.min(n, feed.shards.length);
-        const tasks = [];
-        for (let i = loaded; i < n; i++) if (!shardRows[i]) tasks.push(loadShard(i).then(rows => { shardRows[i] = rows; }));
-        await Promise.all(tasks);
-        while (loaded < n && shardRows[loaded]) all.push(...shardRows[loaded++]);
-    }
-    const allLoaded = () => loaded >= feed.shards.length;
+    const streams = { jobs: makeStream('jobs', feed.shards), dev: makeStream('dev', feed.devShards || [0]) };
+    const devScope = () => !!(crit.dev || crit.fam || crit.stack);
+    const stream = () => streams[devScope() ? 'dev' : 'jobs'];
+    const loadUpTo = n => stream().loadUpTo(n);
+    const allLoaded = () => stream().loaded >= stream().sizes.length;
+    const shardCount = () => stream().sizes.length;
 
     const personalActive = () => !!crit.view || me.hidden.size > 0;
     const filtered = () => !!(crit.q || crit.loc || crit.posted || crit.exp.length || crit.mode.length || crit.co
-        || crit.f500 || crit.pay || crit.visa || crit.view);
+        || crit.f500 || crit.pay || crit.visa || crit.dev || crit.fam || crit.stack || crit.view);
     const needsAll = () => effectiveSort(crit) === 'relevance';
 
     function keep(j) {
@@ -368,6 +390,7 @@ if (typeof document !== 'undefined') (function () {
     // Matches among the loaded jobs, scanned incrementally (newest first) as shards arrive.
     function current() {
         const key = buildQuery(crit) + '|' + me.version;
+        const all = stream().all;
         if (!cache || cache.key !== key) cache = { key, scanned: 0, rows: [], sorted: null };
         if (cache.scanned < all.length) {
             const chunk = all.slice(cache.scanned);
@@ -442,7 +465,7 @@ if (typeof document !== 'undefined') (function () {
                 'New jobs are added every night. Check back tomorrow.'],
         };
         const [title, hint] = views[crit.view] && !(crit.q || crit.loc || crit.posted || crit.exp.length
-            || crit.mode.length || crit.co || crit.f500 || crit.pay || crit.visa) ? views[crit.view]
+            || crit.mode.length || crit.co || crit.f500 || crit.pay || crit.visa || devScope()) ? views[crit.view]
             : ['No jobs match these filters.', 'Try a wider date range, fewer filters, a lower salary, or another US city or state.'];
         return `<div class="empty"><p class="empty-title">${esc(title)}</p><p class="empty-hint">${esc(hint)}</p>
             ${filtered() ? '<button type="button" class="btn btn-ghost" data-clear>Clear filters</button>' : ''}</div>`;
@@ -475,7 +498,7 @@ if (typeof document !== 'undefined') (function () {
         try {
             let rows = current();
             while (!allLoaded() && (needsAll() || rows.length < need)) {
-                await loadUpTo(needsAll() ? feed.shards.length : loaded + (filtered() ? 2 : 1));
+                await loadUpTo(needsAll() ? shardCount() : stream().loaded + (filtered() ? 2 : 1));
                 if (my !== seq) return;
                 rows = current();
             }
@@ -504,7 +527,7 @@ if (typeof document !== 'undefined') (function () {
 
     // Keep loading in the background so the count becomes exact.
     async function finishCount(my) {
-        try { await loadUpTo(feed.shards.length); } catch { return; }
+        try { await loadUpTo(shardCount()); } catch { return; }
         if (my !== seq) return;
         const rows = current();
         renderPager(rows);
@@ -530,17 +553,18 @@ if (typeof document !== 'undefined') (function () {
 
     let companiesFilled = false;
     function fillCompanies() {
-        if (companiesFilled || !allLoaded()) return;
+        if (companiesFilled === stream().name || !allLoaded()) return;
         const counts = new Map();
-        for (const j of all) counts.set(j.company, (counts.get(j.company) || 0) + 1);
+        for (const j of stream().all) counts.set(j.company, (counts.get(j.company) || 0) + 1);
         $('companyList').innerHTML = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 400)
             .map(e => `<option value="${esc(e[0])}">`).join('');
-        companiesFilled = true;
+        companiesFilled = stream().name;
     }
 
     // ── Controls <-> criteria <-> URL ──
     const panelCount = () => (crit.posted ? 1 : 0) + crit.exp.length + crit.mode.length + (crit.co ? 1 : 0)
-        + (crit.f500 ? 1 : 0) + (crit.pay ? 1 : 0) + (crit.visa ? 1 : 0) + (crit.sort ? 1 : 0);
+        + (crit.f500 ? 1 : 0) + (crit.pay ? 1 : 0) + (crit.visa ? 1 : 0) + (crit.sort ? 1 : 0)
+        + (crit.dev ? 1 : 0) + (crit.fam ? 1 : 0) + (crit.stack ? 1 : 0);
 
     function writeControls() {
         $('q').value = crit.q;
@@ -554,6 +578,9 @@ if (typeof document !== 'undefined') (function () {
         $('f500').checked = crit.f500;
         $('pay').value = String(crit.pay || '');
         $('visa').checked = crit.visa;
+        $('dev').checked = crit.dev;
+        $('fam').value = crit.fam;
+        $('stack').value = crit.stack;
         document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === crit.view)));
         const n = panelCount();
         $('filterCount').textContent = String(n);
@@ -571,6 +598,7 @@ if (typeof document !== 'undefined') (function () {
             q, loc: $('loc').value.trim(), posted: Number($('posted').value) || 0,
             exp: checked('exp'), mode: checked('mode'), co: $('co').value.trim(), f500: $('f500').checked,
             pay: Number($('pay').value) || 0, visa: $('visa').checked, sort,
+            dev: $('dev').checked, fam: $('fam').value, stack: $('stack').value,
         });
     }
 
@@ -604,7 +632,7 @@ if (typeof document !== 'undefined') (function () {
         apply(readControls(), 'push');
         document.activeElement && document.activeElement.blur();  // close the phone keyboard
     });
-    ['posted', 'sort', 'f500', 'pay', 'visa'].forEach(id => $(id).addEventListener('change', () => apply(readControls(), 'push')));
+    ['posted', 'sort', 'f500', 'pay', 'visa', 'dev', 'fam', 'stack'].forEach(id => $(id).addEventListener('change', () => apply(readControls(), 'push')));
     document.querySelectorAll('input[name="exp"], input[name="mode"]').forEach(i =>
         i.addEventListener('change', () => apply(readControls(), 'push')));
     $('companyChips').addEventListener('click', e => {
@@ -635,7 +663,7 @@ if (typeof document !== 'undefined') (function () {
     $('sheetClose').addEventListener('click', () => sheet(false));
     $('sheetDone').addEventListener('click', () => sheet(false));
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && panel.classList.contains('open')) sheet(false); });
-    $('co').addEventListener('focus', () => { if (!allLoaded()) loadUpTo(feed.shards.length).then(fillCompanies).catch(() => {}); else fillCompanies(); });
+    $('co').addEventListener('focus', () => { if (!allLoaded()) loadUpTo(shardCount()).then(fillCompanies).catch(() => {}); else fillCompanies(); });
 
     // ── Saved / Applied / Hidden / New counts ──
     const newCount = visit.prev ? (feed.newHist || []).reduce((n, [ts, c]) => n + (ts > visit.prev ? c : 0), 0) : 0;

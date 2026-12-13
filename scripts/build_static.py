@@ -9,7 +9,7 @@ jobdata.detail_index() (capped by JOB_PAGE_CAP), is rendered with Flask's test c
 as `<path>.html` (index.html for /): Pages serves /about from about.html with no
 redirect, so internal links like /about and /companies/stripe resolve directly.
 Also written: 404.html (Pages serves it for unknown paths), robots.txt,
-sitemap.xml and its parts (blog, pages, jobs), the job shards data/jobs-<n>.json, static/*, and the Google
+sitemap.xml and its parts (blog, pages, jobs), the job shards data/jobs-<n>.json and data/dev-<n>.json (software jobs only), static/*, and the Google
 verification file at the root. Pages redirects /x.html to /x, so a `_redirects`
 rewrite keeps /google<token>.html answering 200 itself. The build stops before
 writing anything if it would produce more than MAX_FILES files.
@@ -86,12 +86,12 @@ def build(out, today=None):
         return resp.get_data()
 
     paths = site_paths(today)
-    shards, manifest = jobdata.shards(), jobdata.manifest()
+    shards, dev_shards, manifest = jobdata.shards(), jobdata.shards(stream="dev"), jobdata.manifest()
     job_paths = list(jobdata.detail_index()["paths"].values())
     static_files = [f for f in (ROOT / "static").iterdir() if not f.name.startswith(".")]
     extras = extra_files()   # open data, widget feeds, badges, charts
     # pages + 404 + robots + 4 sitemaps + feed + shards + static + extras + _redirects + _headers
-    planned = (len(paths) + len(job_paths) + 1 + 1 + 4 + 1 + len(shards) + len(static_files) + len(extras)
+    planned = (len(paths) + len(job_paths) + 1 + 1 + 4 + 1 + len(shards) + len(dev_shards) + len(static_files) + len(extras)
                + 2)
     if planned > MAX_FILES:
         raise SystemExit(f"build: {planned} files planned ({len(job_paths)} job pages), over the {MAX_FILES} "
@@ -109,10 +109,12 @@ def build(out, today=None):
         write(tmp, rel, get(path))
     write(tmp, "_headers", HEADERS)
 
-    if [len(s["j"]) for s in shards] != manifest["shards"]:
+    if [len(s["j"]) for s in shards] != manifest["shards"] or \
+            [len(s["j"]) for s in dev_shards] != manifest["devShards"]:
         raise SystemExit("build: job shards do not match the manifest the home page embeds")
-    for i, shard in enumerate(shards):
-        write(tmp, f"data/jobs-{i}.json", json.dumps(shard, ensure_ascii=False, separators=(",", ":")))
+    for name, stream in (("jobs", shards), ("dev", dev_shards)):
+        for i, shard in enumerate(stream):
+            write(tmp, f"data/{name}-{i}.json", json.dumps(shard, ensure_ascii=False, separators=(",", ":")))
 
     redirects = []
     for f in sorted(static_files):
@@ -244,8 +246,9 @@ def report(dist):
     for rel in ("index.html", "data/jobs-0.json"):
         s = compressed_sizes(dist / rel)
         lines.append(f"{rel}: " + ", ".join(f"{k} {v / 1e3:.0f} kB" for k, v in s.items()))
-    shards = sorted((dist / "data").glob("jobs-*.json"))
-    lines.append(f"{len(shards)} job shards, {sum(f.stat().st_size for f in shards) / 1e6:.1f} MB raw")
+    for name in ("jobs", "dev"):
+        shards = sorted((dist / "data").glob(f"{name}-*.json"))
+        lines.append(f"{len(shards)} {name} shards, {sum(f.stat().st_size for f in shards) / 1e6:.1f} MB raw")
     pages = list((dist / "jobs").glob("*.html")) if (dist / "jobs").is_dir() else []
     if pages:
         lines.append(f"{len(pages)} job detail pages, {sum(f.stat().st_size for f in pages) / 1e6:.1f} MB raw")

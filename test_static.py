@@ -52,6 +52,7 @@ CRITERIA = [
     {"loc": "tx"}, {"loc": "Texas"}, {"loc": "california"}, {"loc": "usa"}, {"loc": "brooklyn"},
     {"q": "nothing-matches-this"}, {"loc": "  remote  "}, {"pay": 100}, {"pay": 125}, {"pay": 200},
     {"visa": True}, {"visa": True, "pay": 100}, {"mode": ["hybrid"]},
+    {"dev": True}, {"dev": True, "q": "engineer"}, {"fam": "software-engineering"}, {"stack": "python"},
 ]
 QUERIES = [("", ""), ("product manager", ""), ("Product-Manager", "bay area"), ("", "SF"),
            ("", "san francisco"), ("engineer", ""), ("ENGINEERING", "remote"), ("sales representative", ""),
@@ -275,8 +276,12 @@ class StaticBuildTest(unittest.TestCase):
         self.assertEqual(by_id["fakeco-11"]["geo"], "new-york ny")      # Brooklyn
         self.assertEqual(sum(1 for j in decoded if j["key"]), 12)  # JOB_PAGE_CAP
         shard = json.loads(files[1].read_text())
-        self.assertEqual(set(shard), {"v", "c", "l", "f", "s", "u", "g", "j"})
-        self.assertEqual(shard["v"], 3)
+        self.assertEqual(set(shard), {"v", "c", "l", "f", "s", "u", "b", "g", "p", "t", "d", "k", "j"})
+        self.assertEqual(shard["v"], 4)
+        stored = {j["id"]: j for j in sourcer.search_jobs()}
+        for j in decoded:   # dates survive the first_seen table and posted delta
+            self.assertEqual(j["first_seen"], jobdata.to_ts(stored[j["id"]]["first_seen"]))
+            self.assertEqual(j["posted"], jobdata.to_ts(stored[j["id"]].get("posted")) or j["first_seen"])
         for f in files:
             self.assertNotIn("About the role", f.read_text())       # no descriptions in shards
 
@@ -406,13 +411,29 @@ class StaticBuildTest(unittest.TestCase):
         self.assertEqual(out["labels"][9], "Updated today")
         self.assertEqual(out["labels"][22], "Found 3d ago")
 
+    def test_dev_shards_hold_the_software_jobs(self):
+        feed = json.loads((self.dist / "index.html").read_text().split(
+            "window.JOB_FEED = ", 1)[1].split(";</script>", 1)[0])
+        files = sorted((self.dist / "data").glob("dev-*.json"), key=lambda f: int(f.stem.split("-")[1]))
+        self.assertEqual(len(files), len(feed["devShards"]))
+        dev = [j for f in files for j in jobdata.decode(json.loads(f.read_text()))]
+        everything = self.all_jobs()
+        self.assertTrue(dev)
+        self.assertEqual(len(dev), feed["devTotal"])
+        self.assertEqual(dev, [j for j in everything if j["family"]])   # same rows, same order, same fields
+        self.assertLess(len(dev), len(everything))
+        for crit in ({"dev": True}, {"stack": "python"}, {"fam": "software-engineering", "q": "engineer"}):
+            self.assertEqual(jobdata.filter_rows(dev, crit, NOW), jobdata.filter_rows(everything, crit, NOW))
+        self.assertIn('id="stack"', (self.dist / "index.html").read_text())
+        self.assertIn("python", [x[0] for x in feed["stacks"]])
+
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_query_string_round_trip(self):
         script = """
         const js = require(process.argv[1]);
         const [crits, strings] = JSON.parse(process.argv[3]);
         const full = c => Object.assign({q: '', loc: '', posted: 0, exp: [], mode: [], co: '', f500: false, pay: 0,
-                                         visa: false, sort: '', view: ''}, c);
+                                         visa: false, dev: false, fam: '', stack: '', sort: '', view: ''}, c);
         console.log(JSON.stringify({
             crits: crits.map(c => js.parseQuery(js.buildQuery(full(c)))),
             strings: strings.map(s => js.buildQuery(js.parseQuery(s))),
@@ -421,17 +442,18 @@ class StaticBuildTest(unittest.TestCase):
         crits = [{}, {"q": "senior product manager", "loc": "Bay Area", "posted": 7, "exp": ["senior", "lead"],
                       "mode": ["remote", "hybrid"], "co": "Stripe & Co", "f500": True, "pay": 150, "visa": True,
                       "sort": "recent", "view": "saved"},
-                 {"q": "c++ / ml", "loc": "New York, NY"}, {"posted": 1}, {"view": "new"}]
-        strings = ["", "?q=pm&loc=nyc&posted=3&exp=intern,mid&mode=onsite&co=Zeta&f500=1&pay=100&visa=1&sort=relevance&view=applied",
+                 {"q": "c++ / ml", "loc": "New York, NY"}, {"posted": 1}, {"view": "new"},
+                 {"dev": True, "fam": "ml-ai", "stack": "python"}]
+        strings = ["", "?dev=1&fam=backend&stack=go", "?dev=yes&fam=<b>&stack=Py thon", "?q=pm&loc=nyc&posted=3&exp=intern,mid&mode=onsite&co=Zeta&f500=1&pay=100&visa=1&sort=relevance&view=applied",
                    "?posted=5&exp=boss,senior,senior&mode=moon&f500=yes&pay=99&visa=yes&sort=random&view=everything",
                    "?q=++spaced++&loc="]
         out = self.node(script, json.dumps([crits, strings]))
         empty = {"q": "", "loc": "", "posted": 0, "exp": [], "mode": [], "co": "", "f500": False, "pay": 0, "visa": False,
-                 "sort": "", "view": ""}
+                 "dev": False, "fam": "", "stack": "", "sort": "", "view": ""}
         for crit, back in zip(crits, out["crits"]):
             self.assertEqual(back, dict(empty, **crit))
         self.assertEqual(out["strings"], [
-            "", "?q=pm&loc=nyc&posted=3&exp=intern,mid&mode=onsite&co=Zeta&f500=1&pay=100&visa=1&sort=relevance&view=applied",
+            "", "?dev=1&fam=backend&stack=go", "", "?q=pm&loc=nyc&posted=3&exp=intern,mid&mode=onsite&co=Zeta&f500=1&pay=100&visa=1&sort=relevance&view=applied",
             "?exp=senior", "?q=spaced"])
 
     def test_detail_pages_have_valid_job_posting_json_ld(self):

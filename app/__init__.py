@@ -292,8 +292,9 @@ def create_app(test_config=None):
                                salary_page=job.get("_role") if job.get("_role") in salary_role_pages() else None)
 
     @app.route("/data/jobs-<int:n>.json")
-    def job_shard(n):
-        shards = jobdata.shards()
+    @app.route("/data/dev-<int:n>.json", endpoint="dev_shard", defaults={"stream": "dev"})
+    def job_shard(n, stream="jobs"):
+        shards = jobdata.shards(stream=stream)
         if n >= len(shards):
             abort(404)
         return jsonify(shards[n])

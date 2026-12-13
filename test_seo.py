@@ -231,3 +231,51 @@ class TechTest(unittest.TestCase):
         self.assertIn("spark", s("Data Engineer", "<p>Spark, Kafka and Airflow pipelines.</p>"))
         self.assertIn("csharp", s("Engineer", "<p>C# and .NET Core.</p>"))
         self.assertNotIn("sql", s("Engineer", "<p>sequel</p>"))
+
+
+class ShardEncodingTest(unittest.TestCase):
+    """Shard v4: URL and id templates must give back exactly the stored values."""
+
+    def row(self, jid, url, title, **kw):
+        return dict({"id": jid, "url": url, "title": title, "company": "Co", "location": "Austin, TX",
+                     "function": "", "source": "x", "fortune500": 0, "posted": "2026-12-01T00:00:00+00:00",
+                     "first_seen": "2026-12-02T10:00:00+00:00", "date_kind": "posted", "geo": " tx ",
+                     "visa": None, "salary_min": None, "salary_unit": None}, **kw)
+
+    def test_round_trip_and_templates(self):
+        from app import jobdata
+        jobs = [
+            self.row("wd-ms-PT-JR046651", "https://ms.wd5.myworkdayjobs.com/en-US/External/job/Alpharetta-Georgia/"
+                     "Java-Developer---Identity---Access-Management_PT-JR046651",
+                     "Java Developer - Identity & Access Management"),
+            self.row("wd-visa-REF1", "https://visa.wd5.myworkdayjobs.com/job/X/Director--Other-Title_REF1", "Director, Data"),
+            self.row("8440473", "https://www.riotgames.com/en/work-with-us/job/8440473?gh_jid=8440473", "Engineer"),
+            self.row("amzn-10625252", "https://www.amazon.jobs/en/jobs/10625252/applied-scientist-ii-spiv-science",
+                     "Applied Scientist II, (SPIV) Science"),
+            self.row("apple-200697414-0157", "https://jobs.apple.com/en-us/details/200697414/devops-engineer",
+                     "DevOps Engineer"),
+            self.row("odd-1234", "https://example.com/jobs/1234?x=`^|", "Odd"),
+            self.row("utf-5555", "https://example.com/jobs/5555/ingenieur", "Ingénieur logiciel"),
+            self.row("short", "https://example.com/a/b", "Go", posted=None),
+        ]
+        dev = {"8440473": ("backend", ["go", "python"])}
+        shard = jobdata.encode(jobs, dev=dev)
+        back = jobdata.decode(shard)
+        for j, b in zip(jobs, back):
+            self.assertEqual((b["id"], b["url"], b["title"]), (j["id"], j["url"], j["title"]))
+            self.assertEqual(b["first_seen"], jobdata.to_ts(j["first_seen"]))
+            self.assertEqual(b["posted"], jobdata.to_ts(j["posted"]) or b["first_seen"])
+        rows = shard["j"]
+        self.assertEqual(rows[0][8], "^_`")                       # Workday: title slug + id
+        self.assertEqual(rows[2][8], "`?gh_jid=`")
+        self.assertEqual(rows[3][8], "|")                         # Amazon lowercase slug
+        self.assertEqual(rows[5][7], -1)                          # marks already in the URL: stored as is
+        self.assertEqual((back[2]["family"], back[2]["stacks"]), ("backend", ["python", "go"]))
+        self.assertEqual((back[0]["family"], back[0]["stacks"]), ("", []))
+        self.assertEqual(len(shard["t"]), 1)                      # one first_seen for the whole sync
+        if shutil.which("node"):                                  # the browser decodes the same rows
+            js = Path(__file__).parent / "static" / "jobs.js"
+            out = subprocess.run(["node", "-e", "const js = require(process.argv[1]);"
+                                  "console.log(JSON.stringify(js.decodeShard(JSON.parse(process.argv[2]))))",
+                                  str(js), json.dumps(shard)], capture_output=True, text=True, check=True).stdout
+            self.assertEqual(json.loads(out), json.loads(json.dumps(back)))
