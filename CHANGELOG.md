@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.0.1 (2026-12-13)
+- Jobs abroad no longer slip in through a board's US-only search. Amazon's `country=USA` filter still
+  returned about 120 postings in India, the UK, Canada, Mexico and elsewhere ("Bengaluru, Karnataka, IND");
+  a US search now decides only when the location names no other country. "La Canada, CA" is read as a US place.
+
 ## 5.0.0 (2026-12-12)
 The site is now a US job board: only jobs located in the United States (including remote roles open to US
 candidates), with real job descriptions, pay and visa sponsorship.

@@ -48,6 +48,15 @@ class ClassifyTest(unittest.TestCase):
         # Any US location keeps the job, even next to a foreign one.
         self.assertEqual(geo.classify(["London, UK", "New York, NY"], countries=["GB"])[0], True)
 
+    def test_us_search_filter_does_not_keep_named_countries(self):
+        # Amazon's country=USA search still returns some postings abroad.
+        self.assertEqual(geo.classify(["Bengaluru, Karnataka, IND"], search_us=True), (False, "text-foreign"))
+        self.assertEqual(geo.classify(["Bengaluru, Karnataka, IND"], countries=["IND"], search_us=True)[0], False)
+        self.assertEqual(geo.classify(["Vancouver, Canada"], search_us=True)[0], False)
+        # US places that look foreign stay when a board searched for US jobs.
+        for loc in ("Holland, MI", "Lebanon, PA", "CA-Ontario-Med Prod #4551", "La Canada, CA", "6 Locations"):
+            self.assertTrue(geo.classify([loc], search_us=True)[0], loc)
+
     def test_other_locations_rescue_a_vague_primary(self):
         self.assertEqual(geo.classify(["Hybrid", "Austin, TX"]), (True, "text"))
         self.assertEqual(geo.classify(["3 Locations", "Toronto, ON"]), (False, "text-foreign"))

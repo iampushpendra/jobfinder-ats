@@ -418,8 +418,8 @@ def _part_signals(part):
 
     # Explicit countries and regions.
     m_country = [m.group(1) for m in _COUNTRY_RX.finditer(low)]
-    # "new mexico", "new jersey", "south jordan": a US place, not the country.
-    m_country = [c for c in m_country if not re.search(r"(new|south|west)\s+" + re.escape(c), low)]
+    # "new mexico", "new jersey", "south jordan", "la canada": a US place, not the country.
+    m_country = [c for c in m_country if not re.search(r"(new|south|west|la)\s+" + re.escape(c), low)]
     if re.search(r"\b(?:new south wales)\b", low):
         m_country = [c for c in m_country if c != "wales"]
     for c in m_country:
@@ -522,11 +522,10 @@ def classify(texts, countries=(), search_us=False, us_employer=True):
 
     texts: location strings (board location, office names, secondary locations).
     countries: structured country values from the source (ISO codes or names).
-    search_us: the source was queried for US jobs only (Amazon country=USA, a Workday US facet).
+    search_us: the source was queried for US jobs only (Amazon country=USA, a Workday US facet);
+        trusted only when the location text and countries name no other country.
     us_employer: a plain "Remote" with no country is kept only for US employers.
     """
-    if search_us:
-        return True, "search-filter"
     codes = [_country_code(c) for c in countries if c]
     if "US" in codes:
         return True, "structured"
@@ -535,6 +534,13 @@ def classify(texts, countries=(), search_us=False, us_employer=True):
         return True, "text"
     if codes:
         return False, "structured-foreign"
+    # A US-only search is trusted unless a location part names another country (by name or ISO code) with no US hint
+    # at all: Amazon's country=USA filter still returns "Bengaluru, Karnataka, IND", while a
+    # Workday US facet's "Holland, MI" or "Lebanon, PA" must stay.
+    if search_us:
+        clearly_foreign = any(_part_signals(p)[1] >= 3 and not _part_signals(p)[0]
+                              for t in texts for p in parts(t) if not UNSPECIFIED.match(p))
+        return (False, "text-foreign") if clearly_foreign else (True, "search-filter")
     if "foreign" in verdicts:
         return False, "text-foreign"
     # Remote plus nothing that names a place ("Remote" + an office called "Kickstarter General").
