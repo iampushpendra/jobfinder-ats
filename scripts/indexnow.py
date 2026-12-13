@@ -7,7 +7,9 @@ The key is the public file static/<32 hex>.txt that the build copies to the site
 """
 import argparse
 import json
+import os
 import re
+import time
 import sys
 import urllib.error
 import urllib.request
@@ -15,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
-STATE = Path.home() / ".local" / "share" / "jobfinder-ats" / "indexnow.json"
+STATE = Path(os.environ.get("JOBFINDER_STATE_DIR") or Path.home() / ".local" / "share" / "jobfinder-ats") / "indexnow.json"
 URL_RE = re.compile(r"<url><loc>([^<]+)</loc>(?:<lastmod>([^<]+)</lastmod>)?")
 ENDPOINT = "https://api.indexnow.org/indexnow"
 
@@ -53,12 +55,17 @@ def main() -> int:
         body = json.dumps({"host": host, "key": k, "keyLocation": f"https://{host}/{k}.txt",
                            "urlList": todo[i:i + 10000]}).encode()
         req = urllib.request.Request(ENDPOINT, body, {"Content-Type": "application/json; charset=utf-8"})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                status = r.status
-        except urllib.error.HTTPError as e:
-            print(f"indexnow: HTTP {e.code} {e.read()[:200]!r}", file=sys.stderr)
-            return 1
+        for attempt in range(3):  # 429 / 5xx: back off and retry; anything else is final
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    status = r.status
+                break
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 500, 502, 503, 504) and attempt < 2:
+                    time.sleep(30 * (attempt + 1))
+                    continue
+                print(f"indexnow: HTTP {e.code} {e.read()[:200]!r}", file=sys.stderr)
+                return 1
         print(f"indexnow: submitted {len(todo[i:i + 10000])} URLs -> HTTP {status}")
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(now, indent=0))

@@ -5,14 +5,17 @@
     <key>Label</key>
     <string>com.pushpendra.jobfinder-nightly</string>
 
-    <!-- Sync, blog posts, static build and Cloudflare Pages deploy (scripts/nightly.sh).
-         caffeinate -i: this Mac idle-sleeps after a minute, which would freeze the run mid-way. -->
+    <!-- Sync, blog posts, static build and Cloudflare Worker deploy (scripts/nightly.sh).
+         caffeinate -i: this Mac idle-sleeps after a minute, which would freeze the run mid-way.
+         With its scheduled argument the script works only when a 22:30 slot is due (scripts/pipeline.py due), so the
+         extra starts below are cheap no-ops once tonight's run has happened. -->
     <key>ProgramArguments</key>
     <array>
         <string>/usr/bin/caffeinate</string>
         <string>-i</string>
         <string>/bin/zsh</string>
         <string>/Users/pushpendrasingh/projects/jobfinder-ats/scripts/nightly.sh</string>
+        <string>--scheduled</string>
     </array>
 
     <key>WorkingDirectory</key>
@@ -31,7 +34,12 @@
     <key>StandardErrorPath</key>
     <string>/Users/pushpendrasingh/projects/jobfinder-ats/logs/launchd-nightly.err.log</string>
 
+    <!-- launchd fires a calendar job missed during sleep once on wake, but not one missed while
+         the Mac was off or logged out: the 30-minute interval and RunAtLoad catch those up. -->
+    <key>StartInterval</key>
+    <integer>1800</integer>
+
     <key>RunAtLoad</key>
-    <false/>
+    <true/>
 </dict>
 </plist>
