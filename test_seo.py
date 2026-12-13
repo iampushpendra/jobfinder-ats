@@ -113,13 +113,16 @@ class HistoryTest(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         try:
             hist = tmp / "data" / "history.csv"
+            dev = {"totals": {"jobs": 1, "with_pay": 0}, "families": [], "stacks": [{"slug": "go", "jobs": 1, "with_pay": 0}]}
             with mock.patch.object(reports.sourcer, "search_jobs", return_value=JOBS), \
+                    mock.patch.object(reports, "dev_summary", return_value=dev), \
                     mock.patch.object(reports.sourcer, "counts", return_value={"last_sync": "2026-12-13T01:00:00+00:00"}):
                 n = reports.record_snapshot(history_path=str(hist))
                 reports.record_snapshot(history_path=str(hist))
             rows = reports.read_history(str(hist))
             self.assertEqual(len(rows), n)                     # re-running a night does not duplicate it
             self.assertEqual(rows[0]["date"], "2026-12-13")
+            self.assertIn({"date": "2026-12-13", "dimension": "stack", "key": "go", "jobs": 1, "with_pay": 0}, rows)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -174,3 +177,57 @@ class JobPostingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TechTest(unittest.TestCase):
+    def test_families_from_tricky_titles(self):
+        from app import tech
+        cases = {
+            "Senior Backend Software Engineer": "backend",
+            "Staff Software Engineer, Payments": "software-engineering",
+            "iOS Engineer": "mobile",
+            "Senior Android Developer": "mobile",
+            "Full-Stack Engineer 5": "full-stack",
+            "Site Reliability Engineer": "devops-sre",
+            "Platform Engineer, Kubernetes": "devops-sre",
+            "Analytics Engineer": "data-engineering",
+            "Machine Learning Engineer, Ranking": "ml-ai",
+            "Application Security Engineer": "security",
+            "SDET II": "qa",
+            "Embedded Software Engineer": "embedded",
+            "Firmware Engineer": "embedded",
+            "Frontend Engineer, Design Systems": "frontend",
+            "Software Development Engineer in Test": "qa",
+            # Not software jobs:
+            "Sales Engineer": None, "Solutions Engineer, Enterprise": None, "Customer Support Engineer": None,
+            "Technical Recruiter, Software Engineering": None, "Mechanical Engineer": None,
+            "Electrical Engineer": None, "Product Manager, Developer Platform": None, "Real Estate Developer": None,
+            "Business Development Manager": None, "Developer Relations Advocate": None,
+            "ASIC Design Verification Engineer": None, "Optics Reliability Engineer": None,
+            "Registered Nurse": None, "Account Executive": None,
+        }
+        for title, want in cases.items():
+            self.assertEqual(tech.family(title), want, title)
+
+    def test_stacks_need_context_for_ambiguous_words(self):
+        from app import tech
+        s = tech.stacks
+        self.assertEqual(s("Software Engineer", "<p>Strong Python and Go skills; AWS, Kubernetes.</p>"),
+                         ["aws", "go", "kubernetes", "python"])
+        self.assertEqual(s("Backend Engineer (Golang)"), ["go"])
+        self.assertNotIn("go", s("Engineer", "<p>You will go above and beyond. Go-to person. Let's Go!</p>"))
+        self.assertNotIn("go", s("Engineer", "<p>Ready to go, Python fans?</p>"))
+        self.assertIn("go", s("Engineer", "<p>We write services in Java, Go and Rust.</p>"))
+        self.assertNotIn("swift", s("Engineer", "<p>Swift decision making in a fast-paced team.</p>"))
+        self.assertIn("swift", s("iOS Engineer", "<p>Build apps in Swift and SwiftUI.</p>"))
+        self.assertNotIn("react", s("Engineer", "<p>Able to react quickly to incidents.</p>"))
+        self.assertIn("react", s("Frontend Engineer", "<p>React and TypeScript.</p>"))
+        self.assertNotIn("rust", s("Engineer", "<p>Prevent rust on pipelines. Rust Belt roots.</p>"))
+        self.assertNotIn("java", s("Engineer", "<p>JavaScript only.</p>"))
+        self.assertEqual(s("Engineer", "<p>JavaScript only.</p>"), ["javascript"])
+        self.assertIn("cpp", s("Embedded Engineer", "<p>C/C++ on ARM.</p>"))
+        self.assertEqual(s("Engineer", "<p>C and R experience.</p>"), [])     # plain C and R never count
+        self.assertNotIn("spark", s("Engineer", "<p>Spark joy in customers.</p>"))
+        self.assertIn("spark", s("Data Engineer", "<p>Spark, Kafka and Airflow pipelines.</p>"))
+        self.assertIn("csharp", s("Engineer", "<p>C# and .NET Core.</p>"))
+        self.assertNotIn("sql", s("Engineer", "<p>sequel</p>"))

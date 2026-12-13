@@ -35,7 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import blog, enrich, geo, jobdata, reports, sourcer  # noqa: E402
+from app import blog, enrich, geo, jobdata, reports, sourcer, tech  # noqa: E402
 
 COMPANY_KEYS = {cfg["name"].lower(): key for key, cfg in sourcer.COMPANIES.items()}
 JACCARD_LIMIT = 0.5
@@ -155,8 +155,61 @@ def location_pages(jobs):
     return {slug for slug, (_, tag) in jobdata.LOCATION_SLUGS.items() if tally[tag] >= jobdata.LOCATION_MIN_JOBS}
 
 
+DEV_INDEX = {}   # job id -> (family, stacks) from tech.dev_jobs(db); main() fills it (titles only otherwise)
+DEV_LINK_MIN = 40   # link /dev/<slug> only when it is far above the page threshold (it must still exist at build)
+# Round-robin order of topic families: developer topics interleaved with the general ones.
+FAMILY_ORDER = ["dev-stack", "role-metro", "dev-family", "company", "dev-stack-metro", "metro", "salary",
+                "remote-us", "new-week"]
+
+
+def dev_info(job):
+    if job["id"] in DEV_INDEX:
+        return DEV_INDEX[job["id"]]
+    fam = tech.family(job["title"])
+    return (fam, tech.stacks(job["title"]) if fam else [])
+
+
 def topics(jobs, today):
-    """Every candidate topic for today's data. select() narrows the full job list."""
+    """Every candidate topic for today's data, developer families first in each round."""
+    out = general_topics(jobs, today) + dev_topics(jobs, today)
+    rank = {f: i for i, f in enumerate(FAMILY_ORDER)}
+    return sorted(out, key=lambda t: rank.get(t["family"], len(rank)))  # stable within a family
+
+
+def dev_topics(jobs, today):
+    info = {j["id"]: dev_info(j) for j in jobs}
+    fam_n = Counter(info[j["id"]][0] for j in jobs if info[j["id"]][0])
+    stack_n = Counter(s for j in jobs for s in info[j["id"]][1])
+    out = []
+
+    def add(family, ident, phrase, select, tags, links, slug, about, single_city=False):
+        out.append({"key": f"{family}:{ident}", "family": family, "phrase": phrase, "select": select, "about": about,
+                    "tags": tags, "links": links + [("All software engineering jobs", "/dev")],
+                    "single_city": single_city, "mix": "level", "salary": False, "company": None,
+                    "slug": f"{slug}-{today:%B-%Y}".lower()})
+
+    for slug, name, *_ in tech.STACKS:
+        label = reports.dev_label(slug)
+        link = [(f"All {label} jobs", f"/dev/{slug}")] if stack_n[slug] >= DEV_LINK_MIN else []
+        add("dev-stack", slug, f"{label} Jobs in the US", lambda j, s=slug: s in info[j["id"]][1],
+            [slug, "software-engineering", "us-jobs"], link, slugify(f"{label} jobs in the us"), f"{label} roles in the US")
+        for mslug, mname in METROS:
+            add("dev-stack-metro", f"{slug}:{mslug}", f"{label} Jobs in {mname}",
+                lambda j, s=slug, m=mslug: s in info[j["id"]][1] and m in geo_tags(j),
+                [slug, mslug, "software-engineering"], link, slugify(f"{label} jobs in {mname}"),
+                f"{label} roles in {mname}", single_city=True)
+    for slug, name, _ in tech.FAMILIES:
+        if slug in reports.FAMILY_ROLE_PAGE:
+            continue
+        noun = reports.FAMILY_NOUN[slug]
+        link = [(f"All {noun} jobs", f"/dev/{slug}")] if fam_n[slug] >= DEV_LINK_MIN else []
+        add("dev-family", slug, f"{noun} Jobs in the US", lambda j, f=slug: info[j["id"]][0] == f,
+            [slug, "software-engineering", "us-jobs"], link, slugify(f"{noun} jobs in the us"), f"{noun} roles in the US")
+    return out
+
+
+def general_topics(jobs, today):
+    """The original topic families: role x metro, salary, new this week, metro, company, remote."""
     pages = location_pages(jobs)
     out = []
 
@@ -667,6 +720,8 @@ def main(argv=None):
     a = p.parse_args(argv)
 
     jobs = load_jobs(sync=not a.no_sync, db=a.db)
+    if a.db or a.no_sync:  # stacks need descriptions: read them once from the store
+        DEV_INDEX.update({j["id"]: (j["_family"], j["_stacks"]) for j in tech.dev_jobs(a.db)})
     print(f"{a.date}: {len(jobs)} jobs in store; LLM "
           f"{'off' if a.no_llm else 'on' if os.environ.get('OPENROUTER_API_KEY') else 'unavailable (no key)'}")
     picked, skipped = plan(jobs, a.date, published(a.out), a.target, a.min_jobs, a.cooldown_days)

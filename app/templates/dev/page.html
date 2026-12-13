@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_job_card.html" import job_card %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% if special %}{% set heading = special[0] %}{% set about = special[1] %}
+{% elif place == 'remote' %}{% set heading = 'Remote ' ~ label ~ ' Jobs (US)' %}{% set about = 'remote ' ~ label ~ ' roles open to US candidates' %}
+{% elif place %}{% set heading = label ~ ' Jobs in ' ~ metro_names[place] %}{% set about = label ~ ' roles in the ' ~ metro_names[place] ~ ' area' %}
+{% else %}{% set heading = label ~ ' Jobs in the US' %}{% set about = label ~ ' roles in the US' %}{% endif %}
+{% block title %}{{ heading }}: {{ total | num }} Openings at Top Companies{% endblock %}
+{% block meta_description %}{{ total | num }} open {{ about }} at {{ n_companies }} Fortune 500 and top tech companies, straight from their careers pages{% if pay %}; median published pay ${{ pay.median_k }}K{% endif %}. Updated nightly.{% endblock %}
+{% block og_title %}{{ heading }}{% endblock %}
+{% block og_description %}{{ total | num }} open {{ about }} from employers' careers pages, with salaries and visa sponsorship where stated.{% endblock %}
+{% block content %}
+<article class="content-page">
+    {% set crumbs = [("US jobs", "/"), ("Software engineering", "/dev")] %}
+    {% if place %}{% set crumbs = crumbs + [(label ~ ' jobs', '/dev/' ~ slug), (('Remote' if place == 'remote' else metro_names[place]), None)] %}{% else %}{% set crumbs = crumbs + [(heading, None)] %}{% endif %}
+    {{ breadcrumbs(crumbs) }}
+    <h1>{{ heading }}</h1>
+    <p class="lede">{{ total | num }} open {{ about }} at Fortune 500 and top tech companies, read from the employers' own careers pages every night. Every listing links straight to the posting.</p>
+    {% include "dev/_facts.html" %}
+    <section class="related-links">
+        <h2>Keep exploring</h2>
+        <div class="link-group">
+            {% if place %}<a href="/dev/{{ slug }}">All {{ label }} jobs in the US</a>{% endif %}
+            {% for p, c in place_links[:12] %}<a href="/dev/{{ slug }}/{{ p }}">{{ 'Remote' if p == 'remote' else metro_names[p] }} ({{ c }})</a>{% endfor %}
+            {% if has_salary %}<a href="/dev/{{ slug }}/salary">{{ label }} salary in the US</a>{% endif %}
+            {% if place and place != 'remote' and place in metro_names %}<a href="/locations/{{ place }}">All jobs in {{ metro_names[place] }}</a>{% endif %}
+            <a href="/dev">All software engineering jobs</a>
+            <a href="/reports/stack-demand">Stack Demand Index</a>
+            <a href="/reports/developer-pay">Developer Pay Transparency Index</a>
+        </div>
+    </section>
+</article>
+{% endblock %}

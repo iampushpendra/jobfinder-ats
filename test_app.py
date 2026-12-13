@@ -425,7 +425,8 @@ class AppTest(unittest.TestCase):
     def test_index_embeds_first_page_and_feed(self):
         body = self.client.get("/").get_data(as_text=True)
         self.assertIn("Open US roles", body)
-        self.assertIn("US jobs at the companies you want", body)
+        self.assertIn("US software engineering jobs at Fortune 500", body)   # dev-first hero
+        self.assertIn("href=\"/dev\"", body)
         self.assertIn('data-id="101"', body)            # first page is in the HTML
         self.assertIn("https://boards.example/102", body)
         self.assertIn("window.JOB_FEED = ", body)
@@ -689,7 +690,8 @@ class DailyBlogTest(unittest.TestCase):
 
     def test_topics_are_us_only(self):
         families = {t["family"] for t in daily_blog.topics(self.jobs, TODAY)}
-        self.assertEqual(families, {"role-metro", "salary", "new-week", "metro", "company", "remote-us"})
+        self.assertEqual(families, {"role-metro", "salary", "new-week", "metro", "company", "remote-us",
+                                    "dev-stack", "dev-stack-metro", "dev-family"})
         text = json.dumps([t["phrase"] + t["slug"] for t in daily_blog.topics(self.jobs, TODAY)])
         for word in ("India", "Bengaluru", "London", "Toronto", "Dublin", "LPA"):
             self.assertNotRegex(text, rf"\b{word}\b")
@@ -768,6 +770,18 @@ class DailyBlogTest(unittest.TestCase):
             meta, body = daily_blog.build_post(topic, TODAY)
         self.assertEqual(meta["intro"], "template")
         self.assertNotIn("450000", body)
+
+    def test_developer_topics_lead_each_round(self):
+        self.jobs += [us_job(i, "Boston, MA", "Machine Learning Engineer (Python)") for i in range(7)]
+        topics = daily_blog.topics(self.jobs, TODAY)
+        self.assertEqual(topics[0]["family"], "dev-stack")
+        picked, _ = daily_blog.plan(self.jobs, TODAY, [], target=10)
+        fams = [t["family"] for t in picked]
+        self.assertTrue(any(f.startswith("dev-") for f in fams), fams)
+        self.assertTrue(any(not f.startswith("dev-") for f in fams), fams)   # still some general posts
+        dev = next(t for t in picked if t["family"].startswith("dev-"))
+        meta, body = daily_blog.build_post(dev, TODAY)
+        self.assertIn("[All software engineering jobs](/dev)", body)
 
     def test_no_key_never_calls_llm(self):
         topic = daily_blog.plan(self.jobs, TODAY, [], target=1)[0][0]

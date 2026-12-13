@@ -351,7 +351,7 @@ def record_snapshot(path=None, db=None, history_path=None):
     """Append (or replace) today's snapshot in the history CSV. Returns the number of rows written."""
     history_path = history_path or history_file()
     s = summarize(sourcer.search_jobs(path=db), sourcer.counts(db)["last_sync"], [])
-    new = snapshot_rows(s)
+    new = snapshot_rows(s) + dev_snapshot_rows(dev_summary(db), s["totals"]["as_of"])
     day = new[0]["date"]
     old = [r for r in read_history(history_path) if r["date"] != day]
     os.makedirs(os.path.dirname(os.path.abspath(history_path)), exist_ok=True)
@@ -702,3 +702,267 @@ def dataset_ld(name, description, url, as_of, base_url, files, keywords, measure
         "distribution": [{"@type": "DataDownload", "encodingFormat": "text/csv" if f.endswith(".csv") else "application/json",
                           "contentUrl": base_url + f} for f in files],
     }
+
+
+# ── Developer jobs (app/tech.py) ────────────────────────────────────
+
+DEV_MIN_JOBS = 15          # a /dev page needs this many jobs
+DEV_MIN_COMBO = 15         # stack x metro, family x metro, stack x remote
+DEV_MAX_COMBOS = 220       # cap on combo pages (file budget)
+DEV_MIN_SALARY = 20        # postings with pay for a /dev/<slug>/salary page
+DEV_MIN_COMPANY = 10       # company rows in the developer reports
+# Families with an existing /roles page are not duplicated under /dev.
+FAMILY_ROLE_PAGE = {"frontend": "/roles/frontend-engineer", "backend": "/roles/backend-engineer",
+                    "software-engineering": "/roles/software-engineer"}
+FAMILY_NOUN = {"mobile": "Mobile Engineer", "frontend": "Frontend Engineer", "full-stack": "Full Stack Engineer",
+               "backend": "Backend Engineer", "data-engineering": "Data Engineer",
+               "ml-ai": "Machine Learning & AI Engineer", "devops-sre": "DevOps, SRE & Platform Engineer",
+               "security": "Security Engineer", "qa": "QA & Test Automation Engineer",
+               "embedded": "Embedded & Firmware Engineer", "software-engineering": "Software Engineer"}
+DEV_SPECIAL = {
+    "remote": ("Remote Software Engineering Jobs in the US", "remote software engineering roles open to US candidates"),
+    "visa-sponsorship": ("Software Engineer Jobs with Visa Sponsorship",
+                         "software engineering roles whose description says the employer sponsors work visas"),
+    "entry-level": ("Entry-Level & New Grad Software Engineer Jobs",
+                    "intern, new grad, junior and associate software engineering roles"),
+}
+DEV_REPORTS = [
+    {"slug": "developer-pay", "title": "Developer Pay Transparency Index",
+     "dek": "Published pay for US software engineering roles by company, level, metro and stack."},
+    {"slug": "stack-demand", "title": "Stack Demand Index",
+     "dek": "Which languages, frameworks and clouds Fortune 500 and top tech companies hire for in the US."},
+    {"slug": "dev-visa-sponsorship", "title": "Visa-Sponsoring Tech Employers",
+     "dek": "Which employers' US software engineering postings say they sponsor work visas, and which say they don't."},
+    {"slug": "dev-remote", "title": "Remote-Friendliness for Engineers",
+     "dek": "Remote, hybrid and on-site share of US software engineering roles, by company, role family and stack."},
+]
+REPORTS[:0] = DEV_REPORTS
+REPORT_SLUGS.update({r["slug"]: r for r in DEV_REPORTS})
+
+
+def dev_label(slug):
+    from . import tech
+    if slug == "llm":
+        return "LLM Engineer"
+    if slug in tech.STACK_NAMES:
+        kind = next(k for sl, _, k, *_ in tech.STACKS if sl == slug)
+        return f"{tech.STACK_NAMES[slug]} {'Developer' if kind in ('language', 'framework') else 'Engineer'}"
+    return FAMILY_NOUN.get(slug, slug)
+
+
+def _dev_select(jobs, slug):
+    """The dev jobs a /dev/<slug> page covers."""
+    if slug == "remote":
+        return [j for j in jobs if j["_mode"] == "remote"]
+    if slug == "visa-sponsorship":
+        return [j for j in jobs if j.get("visa") == "yes"]
+    if slug == "entry-level":
+        return [j for j in jobs if jobdata.level(j["title"]) == "intern"]
+    return [j for j in jobs if j["_family"] == slug or slug in j["_stacks"]]
+
+
+def _company_rows(jobs, min_jobs):
+    by = defaultdict(list)
+    for j in jobs:
+        by[j["company"]].append(j)
+    keys = jobdata.company_keys()
+    rows = []
+    for name, js in by.items():
+        if len(js) < min_jobs:
+            continue
+        rng = [r for r in map(annual_range, js) if r]
+        rows.append({"company": name, "key": keys.get(name), "jobs": len(js), "with_pay": len(rng),
+                     "pay_pct": pct(len(rng), len(js)), "pay": pay_stats(rng),
+                     "visa_yes": sum(j.get("visa") == "yes" for j in js), "visa_no": sum(j.get("visa") == "no" for j in js),
+                     "remote": sum(j["_mode"] == "remote" for j in js), "hybrid": sum(j["_mode"] == "hybrid" for j in js),
+                     "remote_pct": pct(sum(j["_mode"] == "remote" for j in js), len(js)),
+                     "fortune500": any(j["fortune500"] for j in js)})
+    rows.sort(key=lambda r: (-r["jobs"], r["company"]))
+    return rows
+
+
+_DEV_CACHE = {}
+
+
+def dev_summary(path=None):
+    """Aggregates over software jobs: pages to build, report tables. Cached per database state."""
+    from . import tech
+    path = path or sourcer.db_path()
+    stamp = (path, jobdata._db_stamp(path), history_file())
+    if stamp in _DEV_CACHE:
+        return _DEV_CACHE[stamp]
+    jobs = tech.dev_jobs(path)
+    for j in jobs:
+        j["_mode"] = jobdata.work_mode(j["title"], j["location"], j.get("workplace")) or "unknown"
+    pages = set(jobdata.location_pages(path))
+    metro_names = jobdata.METRO_NAMES
+    n = len(jobs)
+
+    def group_stats(js):
+        rng = [r for r in map(annual_range, js) if r]
+        return {"jobs": len(js), "with_pay": len(rng), "pay_pct": pct(len(rng), len(js)), "pay": pay_stats(rng),
+                "remote": sum(j["_mode"] == "remote" for j in js), "remote_pct": pct(sum(j["_mode"] == "remote" for j in js), len(js)),
+                "hybrid_pct": pct(sum(j["_mode"] == "hybrid" for j in js), len(js)),
+                "visa_yes": sum(j.get("visa") == "yes" for j in js), "visa_no": sum(j.get("visa") == "no" for j in js),
+                "companies": len({j["company"] for j in js}),
+                "f500_jobs": sum(1 for j in js if j["fortune500"])}
+
+    families = []
+    for slug, name, _ in tech.FAMILIES:
+        js = [j for j in jobs if j["_family"] == slug]
+        families.append({"slug": slug, "name": name, "noun": FAMILY_NOUN[slug], **group_stats(js),
+                         "page": None if slug in FAMILY_ROLE_PAGE or len(js) < DEV_MIN_JOBS else f"/dev/{slug}",
+                         "role_page": FAMILY_ROLE_PAGE.get(slug)})
+    stack_rows = []
+    f500_total = sum(1 for j in jobs if j["fortune500"])
+    for slug, name, kind, *_ in tech.STACKS:
+        js = [j for j in jobs if slug in j["_stacks"]]
+        st = group_stats(js)
+        stack_rows.append({"slug": slug, "name": name, "kind": kind, **st, "share_pct": pct(len(js), n, 1),
+                           "f500_share_pct": pct(st["f500_jobs"], f500_total, 1),
+                           "other_share_pct": pct(len(js) - st["f500_jobs"], n - f500_total, 1),
+                           "top_companies": [c for c, _ in Counter(j["company"] for j in js).most_common(3)],
+                           "page": f"/dev/{slug}" if len(js) >= DEV_MIN_JOBS else None})
+    stack_rows.sort(key=lambda r: (-r["jobs"], r["slug"]))
+
+    page_slugs = [f["slug"] for f in families if f["page"]] + [s["slug"] for s in stack_rows if s["page"]]
+    special = {k: len(_dev_select(jobs, k)) for k in DEV_SPECIAL}
+    page_slugs += [k for k, c in special.items() if c >= DEV_MIN_JOBS]
+
+    combos = Counter()
+    for j in jobs:
+        keys = [j["_family"]] if j["_family"] not in FAMILY_ROLE_PAGE else []
+        keys += j["_stacks"]
+        places = [t for t in (j.get("geo") or "").split() if t in metro_names and t in pages]
+        if j["_mode"] == "remote":
+            places.append("remote")
+        for k in keys:
+            if k in page_slugs:
+                for p in places:
+                    combos[(k, p)] += 1
+    combo_list = sorted(((k, p, c) for (k, p), c in combos.items() if c >= DEV_MIN_COMBO), key=lambda x: (-x[2], x[0], x[1]))
+    combo_list = combo_list[:DEV_MAX_COMBOS]
+
+    salary_pages = []
+    for slug in page_slugs:
+        if slug in DEV_SPECIAL:
+            continue
+        rng = [r for r in map(annual_range, _dev_select(jobs, slug)) if r]
+        if len(rng) >= max(DEV_MIN_SALARY, MIN_PAY_N):
+            salary_pages.append(slug)
+
+    levels = []
+    for lvl, label in jobdata.LEVELS:
+        js = [j for j in jobs if jobdata.level(j["title"]) == lvl]
+        levels.append({"level": lvl, "name": label, **group_stats(js)})
+    metros = []
+    for slug, name in metro_names.items():
+        js = [j for j in jobs if slug in (j.get("geo") or "").split()]
+        if len(js) >= DEV_MIN_JOBS:
+            metros.append({"metro": slug, "name": name, "page": f"/locations/{slug}" if slug in pages else None,
+                           **group_stats(js)})
+    metros.sort(key=lambda r: (-r["jobs"], r["metro"]))
+
+    out = {"jobs": jobs, "totals": {"jobs": n, **group_stats(jobs), "share_of_board_pct": None},
+           "families": families, "stacks": stack_rows, "levels": levels, "metros": metros,
+           "companies": _company_rows(jobs, DEV_MIN_COMPANY), "page_slugs": page_slugs, "special": special,
+           "combos": combo_list, "salary_pages": salary_pages,
+           "stack_trend": stack_trend(read_history(), stack_rows)}
+    _DEV_CACHE.clear()
+    _DEV_CACHE[stamp] = out
+    return out
+
+
+def stack_trend(history, stack_rows):
+    """Week-over-week change per stack from history rows with dimension "stack"."""
+    days = sorted({r["date"] for r in history if r["dimension"] == "stack"})
+    if len(days) < 2:
+        return {"base_date": None, "rows": []}
+    last = date.fromisoformat(days[-1])
+    base = next((d for d in ((last - timedelta(days=b)).isoformat() for b in (7, 6, 8)) if d in days), None)
+    if not base:
+        return {"base_date": None, "rows": []}
+    then = {r["key"]: r["jobs"] for r in history if r["date"] == base and r["dimension"] == "stack"}
+    rows = [{"slug": s["slug"], "name": s["name"], "from": then[s["slug"]], "to": s["jobs"],
+             "pct": pct(s["jobs"] - then[s["slug"]], then[s["slug"]], 1)}
+            for s in stack_rows if then.get(s["slug"]) and s["jobs"] >= DEV_MIN_JOBS]
+    rows.sort(key=lambda r: -r["pct"])
+    return {"base_date": base, "rows": rows}
+
+
+def dev_snapshot_rows(d, day):
+    rows = [{"date": day, "dimension": "dev", "key": "all", "jobs": d["totals"]["jobs"], "with_pay": d["totals"]["with_pay"]}]
+    rows += [{"date": day, "dimension": "family", "key": f["slug"], "jobs": f["jobs"], "with_pay": f["with_pay"]}
+             for f in d["families"]]
+    rows += [{"date": day, "dimension": "stack", "key": s["slug"], "jobs": s["jobs"], "with_pay": s["with_pay"]}
+             for s in d["stacks"]]
+    return rows
+
+
+def dev_charts(d, as_of):
+    src = f"Source: {SITE_NAME}, US software engineering postings as of {as_of}. {LICENSE_NAME}."
+    out = {}
+    st = [s for s in d["stacks"] if s["jobs"]][:20]
+    out["stack-demand"] = bar_chart_svg([(s["name"], s["jobs"], f"{s['jobs']:,} ({s['share_pct']}%)") for s in st],
+                                        "Stacks named in US software engineering postings", src)
+    paid = sorted([s for s in d["stacks"] if s["pay"] and s["pay"]["n"] >= DEV_MIN_SALARY], key=lambda s: -s["pay"]["median_k"])[:20]
+    out["developer-pay-by-stack"] = bar_chart_svg(
+        [(s["name"], s["pay"]["median_k"], f"${s['pay']['median_k']}K (n={s['pay']['n']:,})") for s in paid],
+        "Median published pay by stack, software roles", src)
+    lv = [lvl for lvl in d["levels"] if lvl["pay"]]
+    out["developer-pay-by-level"] = bar_chart_svg(
+        [(lvl["name"], lvl["pay"]["median_k"], f"${lvl['pay']['median_k']}K (n={lvl['pay']['n']:,})") for lvl in lv],
+        "Median published pay by level, software roles", src)
+    top = sorted([c for c in d["companies"] if c["jobs"] >= 20], key=lambda c: (-c["pay_pct"], -c["jobs"]))[:15]
+    out["developer-pay-transparency-companies"] = bar_chart_svg(
+        [(c["company"], c["pay_pct"], f"{c['pay_pct']}% of {c['jobs']:,}") for c in top],
+        "Share of software postings with a pay range, by company", src, max_value=100)
+    vy = sorted([c for c in d["companies"] if c["visa_yes"]], key=lambda c: -c["visa_yes"])[:15]
+    out["dev-visa-sponsorship"] = bar_chart_svg([(c["company"], c["visa_yes"], f"{c['visa_yes']:,}") for c in vy],
+                                                "Software postings that say the employer sponsors visas", src)
+    rm = sorted([c for c in d["companies"] if c["jobs"] >= 20], key=lambda c: (-c["remote_pct"], -c["jobs"]))[:15]
+    out["dev-remote-companies"] = bar_chart_svg([(c["company"], c["remote_pct"], f"{c['remote_pct']}% of {c['jobs']:,}") for c in rm],
+                                                "Remote share of software postings, by company", src, max_value=100)
+    fam = [f for f in d["families"] if f["jobs"] >= DEV_MIN_JOBS]
+    out["dev-remote-families"] = bar_chart_svg([(f["name"], f["remote_pct"], f"{f['remote_pct']}%") for f in fam],
+                                               "Remote share by software role family", src, max_value=100)
+    return out
+
+
+def all_charts():
+    s = summary()
+    out = charts(s)
+    out.update(dev_charts(dev_summary(), s["totals"]["as_of"]))
+    return out
+
+
+DEV_COMPANY_FIELDS = ["company", "key", "fortune500", "jobs", "with_pay", "pay_pct", "visa_yes", "visa_no", "remote",
+                      "hybrid", "remote_pct", "pay_n", "pay_p25_k", "pay_median_k", "pay_p75_k", "pay_median_low_k",
+                      "pay_median_high_k"]
+DEV_STACK_FIELDS = ["slug", "name", "kind", "jobs", "share_pct", "f500_share_pct", "other_share_pct", "companies",
+                    "with_pay", "pay_pct", "remote_pct", "visa_yes", "pay_n", "pay_p25_k", "pay_median_k", "pay_p75_k"]
+DATASETS += [
+    ("dev_companies", "Developer jobs by company", "Software engineering postings per company: pay transparency, pay quartiles, visa mentions, remote share."),
+    ("dev_stacks", "Stack demand", "Postings naming each language/framework/cloud, share of software postings, Fortune 500 vs other, pay."),
+]
+
+
+def all_open_data_files(base_url):
+    s = summary()
+    files = open_data_files(s, base_url)
+    files.update(dev_open_data_files(dev_summary(), base_url, s["totals"]["as_of"]))
+    return files
+
+
+def dev_open_data_files(d, base_url, as_of):
+    meta = {"source": SITE_NAME, "source_url": base_url + "/", "documentation": base_url + "/open-data",
+            "license": LICENSE_NAME, "license_url": LICENSE_URL,
+            "attribution": f'Data: {SITE_NAME} ({base_url}/open-data), {LICENSE_NAME}. Please link back.', "as_of": as_of}
+    files = {}
+    for name, rows, fields in (("dev_companies", [dict(c, **_flat_pay(c)) for c in d["companies"]], DEV_COMPANY_FIELDS),
+                               ("dev_stacks", [dict(s, **_flat_pay(s)) for s in d["stacks"]], DEV_STACK_FIELDS)):
+        files[f"/data/v1/{name}.csv"] = ("text/csv", _csv(rows, fields))
+        files[f"/data/v1/{name}.json"] = ("application/json", json.dumps(
+            dict(meta, fields=fields, rows=[{f: r.get(f) for f in fields} for r in rows]), ensure_ascii=False,
+            separators=(",", ":")))
+    return files

@@ -8,7 +8,7 @@
     <meta name="description" content="{% block meta_description %}US jobs at Fortune 500 and top tech companies, straight from their own careers pages, with salary ranges and visa sponsorship where the employer states them.{% endblock %}">
     <meta name="keywords" content="{% block meta_keywords %}US jobs, jobs in the United States, tech jobs, software engineer jobs, product manager jobs, remote jobs USA, fortune 500 jobs, jobs with salary, visa sponsorship jobs{% endblock %}">
     <meta property="og:title" content="{% block og_title %}Fortune 500 Job Board{% endblock %}">
-    <meta property="og:description" content="{% block og_description %}US jobs at Fortune 500 and top tech companies, straight from their careers pages.{% endblock %}">
+    <meta property="og:description" content="{% block og_description %}US software engineering jobs (and every other US role) at Fortune 500 and top tech companies, straight from their careers pages.{% endblock %}">
     <meta property="og:locale" content="en_US">
     <meta property="og:type" content="{% block og_type %}{{ 'article' if article else 'website' }}{% endblock %}">
     <meta property="og:url" content="{{ self.canonical() }}">
@@ -33,7 +33,7 @@
              "url": site_url ~ "/", "logo": site_url ~ "/static/logo.png",
              "sameAs": ["https://github.com/iampushpendra/jobfinder-ats"]},
             {"@type": "WebSite", "@id": site_url ~ "/#website", "name": "Fortune 500 Job Board", "url": site_url ~ "/",
-             "description": "US jobs at Fortune 500 and top tech companies, sourced from their own careers pages.",
+             "description": "US software engineering jobs, and every other US role, at Fortune 500 and top tech companies, sourced from their own careers pages.",
              "inLanguage": "en-US", "publisher": {"@id": site_url ~ "/#org"},
              "potentialAction": {"@type": "SearchAction",
                                  "target": {"@type": "EntryPoint", "urlTemplate": site_url ~ "/?q={search_term_string}"},
@@ -71,6 +71,8 @@
                 <span class="brand-name">Fortune 500 <span>Job Board</span></span>
             </a>
             <nav class="header-actions">
+                <a href="/dev" class="btn btn-ghost btn-sm nav-keep">Dev jobs</a>
+                <a href="/" class="btn btn-ghost btn-sm">All jobs</a>
                 <a href="/reports" class="btn btn-ghost btn-sm nav-keep">Reports</a>
                 <a href="/sourcer" class="btn btn-ghost btn-sm">Live Data</a>
                 <a href="/blog" class="btn btn-ghost btn-sm nav-keep">Blog</a>
@@ -87,6 +89,7 @@
         <div class="footer-inner">
             <div class="footer-links">
                 <a href="/">Home</a>
+                <a href="/dev">Software engineering jobs</a>
                 <a href="/sourcer">Live Data</a>
                 <a href="/about">About</a>
                 <a href="/blog">Blog</a>

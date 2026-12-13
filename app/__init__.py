@@ -8,12 +8,13 @@ import json
 import os
 import re
 import time
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 
 from flask import Flask, abort, jsonify, render_template, request, Response
 
-from . import blog, companies_meta, jobdata, reports, sourcer
+from . import blog, companies_meta, jobdata, reports, sourcer, tech
 from .jobdata import LOCATION_SLUGS, ROLE_SLUGS, ROLE_TERMS
 
 POSTS_PER_PAGE = 20
@@ -163,7 +164,17 @@ def site_paths(today=None):
     paths += [("/reports", None)] + [(f"/reports/{r['slug']}", None) for r in reports.REPORTS]
     paths += [(f"/reports/salaries/{slug}", None) for slug in salary_role_pages()]
     paths += [("/open-data", None), ("/embed-jobs", None), ("/embed", None)]
+    paths += [(p, None) for p in dev_paths()]
     return paths
+
+
+def dev_paths():
+    """/dev hub, family/stack/special pages, metro and remote combos, salary pages."""
+    d = reports.dev_summary()
+    out = ["/dev"] + [f"/dev/{slug}" for slug in d["page_slugs"]]
+    out += [f"/dev/{k}/{p}" for k, p, _ in d["combos"]]
+    out += [f"/dev/{slug}/salary" for slug in d["salary_pages"]]
+    return out
 
 
 def salary_role_pages():
@@ -187,11 +198,11 @@ def unlisted_paths(today=None):
 
 def extra_files():
     """Non-HTML files the static build writes besides sitemaps and shards: [(url path, file)]."""
-    out = [(p, p.lstrip("/")) for p in reports.open_data_files(reports.summary(), site_url())]
+    out = [(p, p.lstrip("/")) for p in reports.all_open_data_files(site_url())]
     out += [(f"/data/v1/jobs/{kind}/{slug}.json", f"data/v1/jobs/{kind}/{slug}.json")
             for kind, slug in reports.widget_targets()]
     out += [(f"/badges/{key}.svg", f"badges/{key}.svg") for key in live_company_keys()]
-    out += [(f"/charts/{name}.svg", f"charts/{name}.svg") for name in reports.charts(reports.summary())]
+    out += [(f"/charts/{name}.svg", f"charts/{name}.svg") for name in reports.all_charts()]
     return out
 
 
@@ -201,6 +212,7 @@ def create_app(test_config=None):
         app.config.update(test_config)
 
     app.jinja_env.filters["num"] = lambda n: f"{n:,}" if isinstance(n, (int, float)) else n
+    app.jinja_env.filters["dev_label"] = reports.dev_label
     stats_cache = {}
 
     def stats():
@@ -245,6 +257,7 @@ def create_app(test_config=None):
                     companyPages={c: k for c, k in jobdata.company_keys().items() if c in live_names},
                     newHist=jobdata.new_histogram())
         pages = jobdata.location_pages()
+        d = reports.dev_summary()
         places = [LOCATION_SLUGS[slug][0] for slug in pages][:60]
         keys = jobdata.company_keys()
         company_links = [(keys[c], c) for c in jobdata.top_companies(counts=s, limit=16) if c in keys]
@@ -252,6 +265,9 @@ def create_app(test_config=None):
                                windows=jobdata.POSTED_WINDOWS, pay_steps=jobdata.PAY_STEPS, places=places,
                                place_links=[(slug, LOCATION_SLUGS[slug][0]) for slug in pages[:16]],
                                company_links=company_links, roles=list(ROLE_SLUGS.items()),
+                               dev=d["totals"], dev_pages=d["page_slugs"], dev_families=[f for f in d["families"] if f["page"] or f["role_page"]][:8],
+                               dev_stacks=[x for x in d["stacks"] if x["page"]][:8],
+                               dev_stacks_all=[x for x in d["stacks"] if x["page"]][:16],
                                cards=with_views(sourcer.search_jobs(limit=jobdata.HOME_PAGE_SIZE)))
 
     @app.route("/jobs/<slug>")
@@ -410,10 +426,11 @@ def create_app(test_config=None):
         report = reports.REPORT_SLUGS[slug]
         base = site_url()
         return {"s": s, "t": s["totals"], "report": report, "reports": reports.REPORTS,
-                "charts": reports.charts(s), "laws": reports.PAY_LAWS, "laws_upcoming": reports.PAY_LAWS_UPCOMING,
+                "charts": reports.all_charts(), "d": reports.dev_summary(), "laws": reports.PAY_LAWS, "laws_upcoming": reports.PAY_LAWS_UPCOMING,
                 "law_cities": reports.PAY_LAW_CITIES, "min_company": reports.MIN_COMPANY_JOBS,
                 "min_pay": reports.MIN_PAY_N, "page_url": f"{base}/reports/{slug}", "stats": stats(),
-                "us_states": jobdata.geo.US_STATES, "weekly_latest": weekly_dates()[0]}
+                "us_states": jobdata.geo.US_STATES, "weekly_latest": weekly_dates()[0],
+                "dev_page_set": set(dev_paths())}
 
     def dataset(ctx, name, files, keywords, measured, description=None):
         return reports.dataset_ld(name, description or ctx["report"]["dek"], ctx["page_url"], ctx["t"]["as_of"],
@@ -441,6 +458,14 @@ def create_app(test_config=None):
                             ["share of postings that are remote", "hybrid", "on-site"]),
             "salaries": (["salaries"], ["salary", "pay range", "compensation"],
                          ["median yearly pay midpoint", "25th percentile", "75th percentile"]),
+            "developer-pay": (["dev_companies", "dev_stacks"], ["software engineer salary", "developer pay",
+                              "pay transparency"], ["share of postings with a pay range", "median yearly pay midpoint"]),
+            "stack-demand": (["dev_stacks", "history"], ["programming languages", "tech stack", "developer jobs"],
+                             ["postings naming each stack", "share of software postings"]),
+            "dev-visa-sponsorship": (["dev_companies"], ["H-1B", "visa sponsorship", "software engineer jobs"],
+                                     ["software postings that say the employer sponsors visas"]),
+            "dev-remote": (["dev_companies", "dev_stacks"], ["remote software engineer jobs", "remote work"],
+                           ["remote share of software postings"]),
         }
         names, keywords, measured = specs[slug]
         files = [f"/data/v1/{n}.{ext}" for n in names for ext in ("csv", "json")]
@@ -466,6 +491,91 @@ def create_app(test_config=None):
                                         f"by metro and seniority.")
         ctx["others"] = [x for x in s["roles"] if x["pay"] and x["role"] != role]
         return render_template("reports/salary_role.html", **ctx)
+
+    # ── Developer jobs ───────────────────────────────────────────────
+
+    DEV_LIST = 100
+
+    def dev_page_context(jobs, d):
+        companies = Counter(j["company"] for j in jobs)
+        stacks = Counter(s for j in jobs for s in j["_stacks"])
+        rng = [r for r in map(reports.annual_range, jobs) if r]
+        cards = with_views(jobs[:DEV_LIST])
+        return {"total": len(jobs), "cards": cards, "jobs": jobs[:DEV_LIST], "companies": companies.most_common(8),
+                "n_companies": len(companies), "top_stacks": [(s, tech.STACK_NAMES[s], c) for s, c in stacks.most_common(8)],
+                "pay": reports.pay_stats(rng), "with_pay": len(rng),
+                "remote": sum(j["_mode"] == "remote" for j in jobs), "visa_yes": sum(j.get("visa") == "yes" for j in jobs),
+                "d": d, "stack_names": tech.STACK_NAMES, "family_names": tech.FAMILY_NAMES,
+                "metro_names": jobdata.METRO_NAMES, "stats": stats(), "jobdata_keys": jobdata.company_keys(),
+                "dev_page_set": set(dev_paths()),
+                "dev_labels": {k: reports.dev_label(k) for k in list(tech.STACK_NAMES) + list(tech.FAMILY_NAMES)},
+                "special_titles": {k: v[0] for k, v in reports.DEV_SPECIAL.items()}}
+
+    @app.route("/dev")
+    def dev_hub():
+        d = reports.dev_summary()
+        ctx = dev_page_context(d["jobs"], d)
+        return render_template("dev/index.html", t=reports.summary()["totals"], **ctx)
+
+    @app.route("/dev/<slug>")
+    def dev_page(slug):
+        d = reports.dev_summary()
+        if slug not in d["page_slugs"]:
+            abort(404)
+        jobs = reports._dev_select(d["jobs"], slug)
+        ctx = dev_page_context(jobs, d)
+        place_links = [(p, c) for k, p, c in d["combos"] if k == slug]
+        return render_template("dev/page.html", slug=slug, place=None, place_links=place_links,
+                               special=reports.DEV_SPECIAL.get(slug), label=reports.dev_label(slug),
+                               has_salary=slug in d["salary_pages"], **ctx)
+
+    @app.route("/dev/<slug>/<place>")
+    def dev_combo(slug, place):
+        d = reports.dev_summary()
+        if place == "salary":
+            if slug not in d["salary_pages"]:
+                abort(404)
+            return dev_salary(slug, d)
+        if not any(k == slug and p == place for k, p, _ in d["combos"]):
+            abort(404)
+        jobs = [j for j in reports._dev_select(d["jobs"], slug)
+                if (j["_mode"] == "remote" if place == "remote" else place in (j.get("geo") or "").split())]
+        ctx = dev_page_context(jobs, d)
+        place_links = [(p, c) for k, p, c in d["combos"] if k == slug and p != place]
+        return render_template("dev/page.html", slug=slug, place=place, place_links=place_links, special=None,
+                               label=reports.dev_label(slug), has_salary=slug in d["salary_pages"], **ctx)
+
+    def dev_salary(slug, d):
+        jobs = reports._dev_select(d["jobs"], slug)
+        rng = [(j, reports.annual_range(j)) for j in jobs]
+        rng = [(j, r) for j, r in rng if r]
+        by_metro, by_level = [], []
+        for m, name in jobdata.METRO_NAMES.items():
+            st = reports.pay_stats([r for j, r in rng if m in (j.get("geo") or "").split()])
+            if st:
+                by_metro.append({"metro": m, "name": name, **st})
+        by_metro.sort(key=lambda r: -r["n"])
+        for lvl, name in jobdata.LEVELS:
+            st = reports.pay_stats([r for j, r in rng if jobdata.level(j["title"]) == lvl])
+            if st:
+                by_level.append({"name": name, **st})
+        companies = []
+        for c, _ in Counter(j["company"] for j, _ in rng).most_common():
+            st = reports.pay_stats([r for j, r in rng if j["company"] == c])
+            if st:
+                companies.append({"company": c, "key": jobdata.company_keys().get(c), **st})
+        t = reports.summary()["totals"]
+        base = site_url()
+        ld = reports.dataset_ld(f"{reports.dev_label(slug)} salary ranges in the US", f"Published pay ranges on "
+                                f"{len(rng):,} US {reports.dev_label(slug)} postings, by metro, level and company.",
+                                f"{base}/dev/{slug}/salary", t["as_of"], base,
+                                ["/data/v1/dev_stacks.csv", "/data/v1/dev_stacks.json"],
+                                [f"{reports.dev_label(slug)} salary", "software engineer salary"],
+                                ["median yearly pay midpoint", "25th percentile", "75th percentile"])
+        return render_template("dev/salary.html", slug=slug, label=reports.dev_label(slug), jobs_n=len(jobs),
+                               pay=reports.pay_stats([r for _, r in rng]), by_metro=by_metro, by_level=by_level,
+                               companies=companies[:25], t=t, ld=ld, d=d, page_url=f"{base}/dev/{slug}/salary",
+                               min_pay=reports.MIN_PAY_N, stats=stats())
 
     @app.route("/open-data")
     def open_data():
@@ -506,7 +616,7 @@ def create_app(test_config=None):
             if not feed:
                 abort(404)
             return Response(json.dumps(feed, ensure_ascii=False, separators=(",", ":")), mimetype="application/json")
-        files = reports.open_data_files(reports.summary(), site_url())
+        files = reports.all_open_data_files(site_url())
         hit = files.get(f"/data/v1/{name}")
         if not hit:
             abort(404)
@@ -521,7 +631,7 @@ def create_app(test_config=None):
 
     @app.route("/charts/<name>.svg")
     def chart(name):
-        svg = reports.charts(reports.summary()).get(name)
+        svg = reports.all_charts().get(name)
         if not svg:
             abort(404)
         return Response(svg, mimetype="image/svg+xml")

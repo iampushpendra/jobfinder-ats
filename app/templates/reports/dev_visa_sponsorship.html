@@ -1,0 +1,24 @@
+{% extends "reports/_layout.html" %}
+{% set cite_chart = 'dev-visa-sponsorship' %}
+{% set yes = d.companies | selectattr('visa_yes') | sort(attribute='visa_yes', reverse=true) | list %}
+{% block title %}Visa-Sponsoring Tech Employers: Software Engineer H-1B Sponsorship in Live US Postings ({{ t.as_of[:7] }}){% endblock %}
+{% block meta_description %}{{ d.totals.visa_yes | num }} US software engineering postings at top companies say the employer sponsors visas; {{ d.totals.visa_no | num }} say it doesn't. Company list for international engineers, updated nightly.{% endblock %}
+{% block og_title %}Which tech employers say they sponsor visas for engineers{% endblock %}
+{% block og_description %}Company-by-company list of US software postings that offer or decline visa sponsorship.{% endblock %}
+{% block h1 %}Visa-Sponsoring Tech Employers{% endblock %}
+{% block lede %}{{ d.totals.visa_yes | num }} of {{ d.totals.jobs | num }} open US software engineering postings say the employer will sponsor a work visa; {{ d.totals.visa_no | num }} say it won't, and the rest don't say.{% if '/dev/visa-sponsorship' in dev_page_set %} Browse the <a href="/dev/visa-sponsorship">sponsoring software jobs</a> directly.{% endif %}{% endblock %}
+{% block body %}
+<section class="content-section">
+    <h2>Companies whose software postings offer sponsorship</h2>
+    {{ chart(charts['dev-visa-sponsorship'], 'dev-visa-sponsorship', 'Software postings that say the employer sponsors visas.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Company</th><th>Say they sponsor</th><th>Say they don't</th><th>Software postings</th></tr></thead>
+        <tbody>{% for c in d.companies | sort(attribute='visa_yes', reverse=true) if c.visa_yes or c.visa_no %}
+        <tr><td>{% if c.key and live_company(c.key) %}<a href="/companies/{{ c.key }}">{{ c.company }}</a>{% else %}{{ c.company }}{% endif %}</td><td>{{ c.visa_yes }}</td><td>{{ c.visa_no }}</td><td>{{ c.jobs | num }}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    <p class="muted">Companies with at least 10 software postings. All employers, all functions: <a href="/reports/visa-sponsorship">Visa Sponsorship Tracker</a>.</p>
+</section>
+{% endblock %}
+{% block methodology %}{% include "reports/_dev_method.html" %}
+<p>Sponsorship is read from descriptions with the same rules as the <a href="/reports/visa-sponsorship#methodology">Visa Sponsorship Tracker</a>: explicit offers count as yes, "unable to sponsor" / "without sponsorship now or in the future" / citizenship requirements as no, application-form questions are ignored. Not immigration advice.</p>{% endblock %}

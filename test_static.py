@@ -13,7 +13,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "scripts"))
 
-from app import blog, jobdata, sourcer  # noqa: E402
+from app import blog, jobdata, reports, sourcer  # noqa: E402
 import build_static  # noqa: E402
 
 SITE = "https://jobs.example.org"
@@ -83,7 +83,9 @@ class StaticBuildTest(unittest.TestCase):
                        mock.patch.object(jobdata, "LOCATION_MIN_JOBS", 4),
                        mock.patch.dict(sourcer.FETCHERS, {"fake": fake_board}),
                        mock.patch.object(jobdata, "FIRST_SHARD_ROWS", 3),
-                       mock.patch.object(jobdata, "SHARD_ROWS", 4)]
+                       mock.patch.object(jobdata, "SHARD_ROWS", 4),
+                       mock.patch.object(reports, "DEV_MIN_JOBS", 2),
+                       mock.patch.object(reports, "DEV_MIN_COMBO", 2)]
         for p in cls.patches:
             p.start()
         companies = {"fakeco": {"name": "FakeCo", "ats": "fake", "slug": "fakeco"},
@@ -181,6 +183,26 @@ class StaticBuildTest(unittest.TestCase):
         not_found = (self.dist / "404.html").read_text()
         self.assertNotIn('rel="canonical"', not_found)
         self.assertIn('content="noindex"', not_found)
+
+    def test_dev_pages(self):
+        hub = (self.dist / "dev.html").read_text()
+        self.assertIn("Software engineering jobs in the US", hub)
+        self.assertIn("Not a developer?", hub)                                   # everything else one click away
+        self.assertTrue((self.dist / "dev" / "devops-sre.html").is_file())        # SRE x 2 boards
+        self.assertTrue((self.dist / "dev" / "data-engineering.html").is_file())
+        self.assertFalse((self.dist / "dev" / "backend.html").exists())            # /roles/backend-engineer covers it
+        self.assertTrue((self.dist / "dev" / "remote.html").is_file())
+        sre = (self.dist / "dev" / "devops-sre.html").read_text()
+        self.assertIn("DevOps, SRE &amp; Platform Engineer Jobs in the US", sre)
+        self.assertIn('"@type": "BreadcrumbList"', sre)
+        self.assertTrue((self.dist / "dev" / "data-engineering" / "san-francisco.html").is_file())   # family x metro
+        self.assertFalse((self.dist / "dev" / "devops-sre" / "seattle.html").exists())   # no Seattle page: no combo
+        for slug in ("developer-pay", "stack-demand", "dev-visa-sponsorship", "dev-remote"):
+            self.assertIn("Dataset", (self.dist / "reports" / f"{slug}.html").read_text())
+        self.assertTrue((self.dist / "data" / "v1" / "dev_stacks.csv").is_file())
+        home = (self.dist / "index.html").read_text()
+        self.assertIn('href="/dev"', home)
+        self.assertIn("US software engineering jobs", home)
 
     def test_seo_audit_finds_no_duplicate_titles_or_bad_canonicals(self):
         # The fixture's markdown posts all share description "d"; everything else must be unique.

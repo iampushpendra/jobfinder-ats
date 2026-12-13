@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_job_card.html" import job_card %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% block title %}Software Engineering Jobs in the US at Fortune 500 &amp; Top Tech: {{ total | num }} Openings | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}{{ total | num }} US software engineering jobs at {{ n_companies }} Fortune 500 and top tech companies, straight from their careers pages: backend, frontend, ML/AI, DevOps, mobile, by stack and city, with salaries and visa sponsorship.{% endblock %}
+{% block og_title %}US software engineering jobs, straight from the source{% endblock %}
+{% block og_description %}{{ total | num }} developer jobs at Fortune 500 and top tech companies, by stack, role family and city, with salaries and visa sponsorship.{% endblock %}
+{% block content %}
+<article class="content-page">
+    {{ breadcrumbs([("US jobs", "/"), ("Software engineering jobs", None)]) }}
+    <h1>Software engineering jobs in the US</h1>
+    <p class="lede">{{ total | num }} open developer roles at Fortune 500 and top tech companies, read from their own careers pages every night: salary ranges where employers publish them, visa sponsorship where descriptions say so. Pick a role family, a stack or a city.</p>
+
+    <section class="content-section dev-nav">
+        <h2>By role family</h2>
+        <div class="link-group">
+            {% for f in d.families if f.jobs >= 15 %}<a href="{{ f.page or f.role_page }}">{{ f.name }} <span class="muted">{{ f.jobs | num }}</span></a>{% endfor %}
+        </div>
+        <h2>By stack</h2>
+        <div class="link-group">
+            {% for s in d.stacks if s.page %}<a href="{{ s.page }}">{{ s.name }} <span class="muted">{{ s.jobs | num }}</span></a>{% endfor %}
+        </div>
+        <h2>Popular searches</h2>
+        <div class="link-group">
+            {% for k, c in d.special.items() if c >= 15 %}<a href="/dev/{{ k }}">{{ special_titles[k] }}</a>{% endfor %}
+            {% for k, p, c in d.combos[:18] %}<a href="/dev/{{ k }}/{{ p }}">{{ 'Remote ' ~ dev_labels[k] if p == 'remote' else dev_labels[k] ~ ' · ' ~ metro_names[p] }}</a>{% endfor %}
+        </div>
+        <h2>Developer hiring data</h2>
+        <div class="link-group">
+            <a href="/reports/developer-pay">Developer Pay Transparency Index</a>
+            <a href="/reports/stack-demand">Stack Demand Index</a>
+            <a href="/reports/dev-visa-sponsorship">Visa-sponsoring tech employers</a>
+            <a href="/reports/dev-remote">Remote-friendliness for engineers</a>
+            {% for slug in d.salary_pages[:8] %}<a href="/dev/{{ slug }}/salary">{{ dev_labels[slug] }} salary</a>{% endfor %}
+        </div>
+        <p class="muted">Not a developer? <a href="/">All {{ t.jobs | num }} US jobs</a> are still here, from sales and design to finance and operations.</p>
+    </section>
+    {% include "dev/_facts.html" %}
+</article>
+{% endblock %}

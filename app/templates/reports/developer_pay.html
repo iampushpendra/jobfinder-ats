@@ -1,0 +1,48 @@
+{% extends "reports/_layout.html" %}
+{% set cite_chart = 'developer-pay-by-stack' %}
+{% set dt = d.totals %}
+{% block title %}Developer Pay Transparency Index: Software Engineer Salary Ranges by Company, Level, City ({{ t.as_of[:7] }}){% endblock %}
+{% block meta_description %}{{ dt.pay_pct }}% of {{ dt.jobs | num }} US software engineering postings at top companies publish pay; median ${{ dt.pay.median_k if dt.pay else '' }}K. Ranges by company, level, metro and stack, updated nightly.{% endblock %}
+{% block og_title %}Developer Pay Transparency Index: what software jobs actually post{% endblock %}
+{% block og_description %}Published pay for US software engineering roles by company, level, metro and stack, from live postings.{% endblock %}
+{% block h1 %}Developer Pay Transparency Index{% endblock %}
+{% block lede %}{{ dt.with_pay | num }} of {{ dt.jobs | num }} open US software engineering postings ({{ dt.pay_pct }}%) state a pay range.{% if dt.pay %} The median midpoint is ${{ dt.pay.median_k }}K a year and the typical posted range ${{ dt.pay.median_low_k }}K–${{ dt.pay.median_high_k }}K.{% endif %}{% endblock %}
+{% block body %}
+<div class="metric-grid">
+    <div class="metric-card"><div class="metric-number">{{ dt.pay_pct }}%</div><div class="metric-label">Post a pay range</div></div>
+    <div class="metric-card"><div class="metric-number">{% if dt.pay %}${{ dt.pay.median_k }}K{% endif %}</div><div class="metric-label">Median midpoint</div></div>
+    <div class="metric-card"><div class="metric-number">{{ dt.jobs | num }}</div><div class="metric-label">Software postings</div></div>
+    <div class="metric-card"><div class="metric-number">{{ d.companies | length }}</div><div class="metric-label">Companies ({{ '≥' }}10 roles)</div></div>
+</div>
+<section class="content-section">
+    <h2>By level</h2>
+    {{ chart(charts['developer-pay-by-level'], 'developer-pay-by-level', 'Median published pay by seniority (from titles).') }}
+</section>
+<section class="content-section">
+    <h2>By stack</h2>
+    {{ chart(charts['developer-pay-by-stack'], 'developer-pay-by-stack', 'Median published pay of postings that name each stack.') }}
+    <p>Per-stack detail: {% for slug in d.salary_pages %}<a href="/dev/{{ slug }}/salary">{{ slug | dev_label }}</a>{{ ', ' if not loop.last }}{% endfor %}.</p>
+</section>
+<section class="content-section">
+    <h2>By company</h2>
+    {{ chart(charts['developer-pay-transparency-companies'], 'developer-pay-transparency-companies', 'Companies with 20+ software postings, most transparent first.') }}
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Company</th><th>Software postings</th><th>With pay</th><th>Median</th><th>Typical range</th></tr></thead>
+        <tbody>{% for c in d.companies | sort(attribute='pay_pct', reverse=true) %}
+        <tr><td>{% if c.key and live_company(c.key) %}<a href="/companies/{{ c.key }}">{{ c.company }}</a>{% else %}{{ c.company }}{% endif %}</td><td>{{ c.jobs | num }}</td><td>{{ c.pay_pct }}%</td>
+            <td>{% if c.pay %}${{ c.pay.median_k }}K{% endif %}</td><td>{% if c.pay %}${{ c.pay.median_low_k }}K–${{ c.pay.median_high_k }}K{% else %}<span class="muted">too few</span>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+<section class="content-section">
+    <h2>By metro</h2>
+    <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Metro</th><th>Software postings</th><th>With pay</th><th>Median</th><th>25th–75th pct</th></tr></thead>
+        <tbody>{% for m in d.metros %}
+        <tr><td>{% if m.page %}<a href="{{ m.page }}">{{ m.name }}</a>{% else %}{{ m.name }}{% endif %}</td><td>{{ m.jobs | num }}</td><td>{{ m.pay_pct }}%</td><td>{% if m.pay %}${{ m.pay.median_k }}K{% endif %}</td><td>{% if m.pay %}${{ m.pay.p25_k }}K–${{ m.pay.p75_k }}K{% endif %}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</section>
+{% endblock %}
+{% block methodology %}{% include "reports/_dev_method.html" %}
+<p>Pay = midpoints of published yearly ranges (hourly x 2,080), base pay only. A statistic needs at least {{ min_pay }} postings with pay.</p>{% endblock %}
