@@ -45,11 +45,13 @@ Every page in `app.site_paths()` (home, about, sourcer, blog index pages and pos
 location and weekly pages) and every job detail page is rendered with Flask's test client and written as `<path>.html`, which Pages
 serves at the extensionless URL without a redirect. Also written: `404.html`, `robots.txt`,
 `sitemap.xml` (+ `sitemap-blog.xml`, `sitemap-pages.xml`, `sitemap-jobs.xml`), `static/`, the Google verification file at the root (plus a `_redirects` rewrite so its
-`.html` URL is not redirected), and the job feed in `data/jobs-<n>.json`. The build fails, leaving the
+`.html` URL is not redirected), and the job feed in `data/jobs-<n>.json` (plus `data/dev-<n>.json`, the software jobs alone). The build fails, leaving the
 previous `dist/` in place, if any internal link or sitemap URL does not resolve.
 
 The home page embeds the newest 50 jobs. "Load more" (or scrolling) and the filters read the JSON
-shards (`app/jobdata.py`: string tables + array rows; shard 0 holds 1,000 jobs, later shards 5,000).
+shards (`app/jobdata.py`: format v4, string tables + array rows with URL/id templates; shard 0 holds 1,000 jobs,
+later shards 5,000). The "Software jobs only", role and stack filters (`?dev=1`, `?fam=`, `?stack=`) read only the
+software-job stream, a fraction of the size.
 Search and filters run in the browser (`static/jobs.js`, a copy of `jobdata.filter_rows()`; tests run both
 and compare): keyword (title, company, team, role aliases), where (US states by name or code, metros and
 aliases such as `bay area`, `sf`, `nyc`, `dc`, else a substring of the location), date posted, experience

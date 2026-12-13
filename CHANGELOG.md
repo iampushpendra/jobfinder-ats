@@ -85,6 +85,12 @@
   JSON-LD to the custom host; `worker/canonical.js` + `wrangler.custom-domain.jsonc` 301 workers.dev to
   it. The default deploy is unchanged. See `marketing/backlinks.md`.
 - `marketing/backlinks.md`: researched backlink targets with pitch drafts (nothing sent).
+- **Lighter home feed (shard v4).** URLs are stored as templates (native id, title slug) on shared bases,
+  ids as prefix + native id, first_seen as a per-shard table and posted as a delta: about 25% smaller raw
+  (9.3 to 7.0 MB on the 44k-job store). Rows carry the software family and a stack bitmask, and the software
+  jobs are also written alone as `data/dev-<n>.json`, so the new "Software jobs only", role and stack
+  filters (`?dev=1&fam=&stack=`) download about a seventh of the data. Unfiltered views still load no
+  shard until "Load more".
 
 ## 5.0.1 (2026-12-13)
 - Jobs abroad no longer slip in through a board's US-only search. Amazon's `country=USA` filter still
