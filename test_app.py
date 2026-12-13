@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scr
 import daily_blog  # noqa: E402
 
 sourcer.PAGE_DELAY = 0
+sourcer.HOST_RULES = {}   # no per-host pacing or long backoff in tests
 os.environ["WORKDAY_DESC_PER_NIGHT"] = "0"  # never call Workday's detail endpoint from a test sync
 
 FAKE_COMPANIES = {"fakeco": {"name": "FakeCo", "ats": "fake", "slug": "fakeco", "fortune500": True}}
@@ -294,7 +295,7 @@ class FetcherTest(unittest.TestCase):
         challenge = Resp({}, 429)
         challenge.headers = {"cf-mitigated": "challenge", "Content-Type": "text/html"}
         conn = sourcer._connect(path)
-        with mock.patch.object(sourcer.requests, "get", side_effect=[detail, challenge, detail]) as req:
+        with mock.patch.object(sourcer.requests, "request", side_effect=[detail, challenge, detail]) as req:
             got = sourcer.fetch_workday_details(conn, {"wdco": cfg}, limit=10, workers=1)
         conn.close()
         self.assertEqual(req.call_count, 2)                    # stopped at the challenge
@@ -355,11 +356,11 @@ class FetcherTest(unittest.TestCase):
         with mock.patch.object(sourcer.time, "sleep") as sleep, \
                 mock.patch.object(sourcer.requests, "request", side_effect=[throttled, Resp({"ok": 2})]):
             self.assertEqual(sourcer._request("GET", "https://x.example"), {"ok": 2})
-        sleep.assert_called_once_with(7)
+        self.assertTrue(any(6.5 < c.args[0] <= 7 for c in sleep.call_args_list), sleep.call_args_list)
         with mock.patch.object(sourcer.time, "sleep"), \
                 mock.patch.object(sourcer.requests, "request", return_value=Resp({}, 503)) as req:
             self.assertIsNone(sourcer.fetch_company("x", {"name": "X", "ats": "greenhouse", "slug": "x"}))
-        self.assertEqual(req.call_count, 3)
+        self.assertEqual(req.call_count, sourcer.HTTP_RETRIES + 1)
 
     def test_every_configured_board_has_a_fetcher(self):
         for key, cfg in sourcer.COMPANIES.items():

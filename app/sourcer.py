@@ -22,6 +22,7 @@ across syncs.
 import fcntl
 import json
 import os
+import random
 import re
 import sqlite3
 import threading
@@ -29,20 +30,54 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit
 
 import requests
 
 from . import enrich, geo
 
-# Per-company cap on stored (US) jobs. Paged sources (Workday, Amazon, Apple,
-# Microsoft, Netflix) stop paging once they reach it.
-MAX_JOBS_PER_COMPANY = int(os.environ.get("MAX_JOBS_PER_COMPANY", "500"))
-SYNC_WORKERS = int(os.environ.get("SYNC_WORKERS", "8"))  # boards fetched at once
+# ── Fetch limits (all overridable from the environment) ───────────────
+# Per-company cap on stored (US) jobs, by source. Single-request boards (Greenhouse, Lever,
+# Ashby) cost nothing extra per job; paged sources cost one request per page, so their caps
+# bound the night's request count: Workday 2000 = 100 pages of 20, Amazon 10000 = 100 pages
+# of 100 (its search stops at offset 10000), Apple 6000 = 300 pages of 20, Microsoft and
+# Netflix 10 per page behind a strict rate limit. MAX_JOBS_<ATS> overrides one source,
+# cfg["max"] one company; MAX_JOBS_PER_COMPANY is a hard ceiling over all of them.
+SOURCE_CAPS = {
+    "greenhouse": 5000, "lever": 5000, "ashby": 5000, "workday": 2000,
+    "amazon": 10000, "apple": 6000, "microsoft": 1500, "netflix": 1000,
+}
+SOURCE_CAPS.update({ats: int(os.environ[f"MAX_JOBS_{ats.upper()}"]) for ats in SOURCE_CAPS
+                    if os.environ.get(f"MAX_JOBS_{ats.upper()}", "").isdigit()})
+MAX_JOBS_PER_COMPANY = int(os.environ.get("MAX_JOBS_PER_COMPANY", "10000"))
+SYNC_WORKERS = int(os.environ.get("SYNC_WORKERS", "16"))  # boards fetched at once (per-host limits below)
 WORKDAY_DESC_PER_NIGHT = int(os.environ.get("WORKDAY_DESC_PER_NIGHT", "3000"))
-WORKDAY_DESC_WORKERS = int(os.environ.get("WORKDAY_DESC_WORKERS", "4"))
+WORKDAY_DESC_WORKERS = int(os.environ.get("WORKDAY_DESC_WORKERS", "8"))
 WORKDAY_DESC_RETRY_DAYS = 7   # a posting whose detail fetch failed is retried after this long
 TIMEOUT = 20
-PAGE_DELAY = 0.2  # seconds between pages of one board; cfg["page_delay"] overrides
+# Politeness: at most HOST_CONCURRENCY requests in flight per host, spaced PAGE_DELAY seconds
+# apart (HOST_RULES overrides both, plus the backoff base, for hosts that throttle hard).
+PAGE_DELAY = float(os.environ.get("PAGE_DELAY", "0.25"))
+HOST_CONCURRENCY = int(os.environ.get("HOST_CONCURRENCY", "2"))
+HOST_RULES = {
+    # Eightfold-hosted search APIs answer 429 after a handful of quick requests.
+    "apply.careers.microsoft.com": {"interval": 8.0, "concurrency": 1, "backoff": 30.0},
+    "explore.jobs.netflix.net": {"interval": 8.0, "concurrency": 1, "backoff": 30.0},
+    "www.amazon.jobs": {"interval": 1.0, "concurrency": 1},
+    "jobs.apple.com": {"interval": 1.0, "concurrency": 1},
+}
+HTTP_RETRIES = int(os.environ.get("HTTP_RETRIES", "4"))   # retries after the first try (429, 5xx, network)
+BACKOFF_BASE = 2.0      # seconds; doubles per retry, plus up to 25% jitter
+BACKOFF_MAX = 300.0     # never wait longer than this for one retry ...
+RETRY_AFTER_MAX = 600   # ... and give up at once if a Retry-After asks for more
+# Safety rail: a company that had at least SHRINK_MIN_PREV jobs and now returns fewer than
+# SHRINK_FLOOR of them is treated as a failed fetch (old rows kept), unless its rows are
+# already older than STALE_DAYS (then the drop is accepted as real).
+SHRINK_MIN_PREV = int(os.environ.get("SHRINK_MIN_PREV", "200"))
+SHRINK_FLOOR = float(os.environ.get("SHRINK_FLOOR", "0.1"))
+STALE_DAYS = int(os.environ.get("STALE_DAYS", "3"))
+REMOVED_KEEP_DAYS = 30  # tombstones of removed postings (first_seen, Workday description) kept this long
 USER_AGENT = "jobfinder-ats/5.0 (+https://github.com/iampushpendra/jobfinder-ats)"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -312,9 +347,8 @@ COMPANIES = {
     # ── Big tech careers sites (US postings) ───────────────────────
     "amazon": {"name": "Amazon", "ats": "amazon", "slug": "amazon", "fortune500": True},
     "apple": {"name": "Apple", "ats": "apple", "slug": "apple", "fortune500": True},
-    # Microsoft throttles after ~10 pages even at 3s spacing (10 jobs/page), so take the newest 100.
-    "microsoft": {"name": "Microsoft", "ats": "microsoft", "slug": "microsoft", "fortune500": True,
-                  "page_delay": 3, "max": 100},
+        # Microsoft and Netflix throttle hard: see HOST_RULES (paced, long backoff on 429).
+    "microsoft": {"name": "Microsoft", "ats": "microsoft", "slug": "microsoft", "fortune500": True},
     "netflix": {"name": "Netflix", "ats": "netflix", "slug": "netflix", "fortune500": True},
 }
 
@@ -337,7 +371,17 @@ CREATE INDEX IF NOT EXISTS jobs_company ON jobs(company);
 CREATE INDEX IF NOT EXISTS jobs_company_nocase ON jobs(company COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS jobs_posted ON jobs(posted);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+-- Postings that left a board, kept REMOVED_KEEP_DAYS: one that comes back (a board that
+-- skipped it for a night, a cap that it fell under and back over) keeps its first_seen
+-- and any Workday description already fetched, instead of counting as new.
+CREATE TABLE IF NOT EXISTS removed (
+    id TEXT PRIMARY KEY, company TEXT, source TEXT, first_seen TEXT, removed_at TEXT,
+    description TEXT, visa TEXT, salary_min REAL, salary_max REAL, salary_unit TEXT,
+    salary_source TEXT, alt_location TEXT, desc_checked TEXT
+);
 """
+_TOMB = ("first_seen", "description", "visa", "salary_min", "salary_max", "salary_unit", "salary_source",
+         "alt_location", "desc_checked")
 # Columns added after the first schema (ALTER TABLE on old stores).
 COLUMNS = (
     ("posted", "TEXT"), ("date_kind", "TEXT"),
@@ -411,26 +455,97 @@ def _job(row, cfg, source):
     }
 
 
-def _request(method, url, **kw):
-    """HTTP with a timeout and two retries on throttling, 5xx and network errors."""
+class _Host:
+    def __init__(self, rule):
+        self.lock = threading.Lock()
+        self.next_at = 0.0
+        self.slots = threading.BoundedSemaphore(rule.get("concurrency", HOST_CONCURRENCY))
+
+
+_hosts, _hosts_lock = {}, threading.Lock()
+
+
+def _host(name):
+    with _hosts_lock:
+        if name not in _hosts:
+            _hosts[name] = _Host(HOST_RULES.get(name, {}))
+        return _hosts[name]
+
+
+def _pace(name):
+    """Wait for this host's next free slot (requests to one host are spaced `interval` apart)."""
+    h = _host(name)
+    interval = HOST_RULES.get(name, {}).get("interval", PAGE_DELAY)
+    with h.lock:
+        now = time.monotonic()
+        wait = h.next_at - now
+        h.next_at = max(now, h.next_at) + interval
+    if wait > 0:
+        time.sleep(wait)
+
+
+def _cool_down(name, seconds):
+    """Hold every request to this host for `seconds` (after a 429 / 5xx)."""
+    h = _host(name)
+    with h.lock:
+        h.next_at = max(h.next_at, time.monotonic() + seconds)
+
+
+def _retry_after(resp):
+    """Seconds a 429/503 asks us to wait (delta-seconds or HTTP-date), or None."""
+    value = (resp.headers.get("Retry-After") or "").strip()
+    if value.isdigit():
+        return int(value)
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when is None:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0, int((when - datetime.now(timezone.utc)).total_seconds()))
+
+
+def _backoff(name, attempt):
+    base = HOST_RULES.get(name, {}).get("backoff", BACKOFF_BASE)
+    return min(BACKOFF_MAX, base * 2 ** attempt * (1 + random.random() / 4))
+
+
+def _send(method, url, **kw):
+    """One HTTP call, paced per host and retried with exponential backoff on 429, 5xx and
+    network errors (Retry-After honoured). Returns the last response; raises the network
+    error if no response ever came. Bot challenges are returned at once, never retried."""
+    name = urlsplit(url).hostname or ""
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json", **kw.pop("headers", {})}
-    for attempt in range(3):
-        try:
-            resp = requests.request(method, url, headers=headers, timeout=TIMEOUT, **kw)
-        except requests.RequestException:
-            if attempt == 2:
-                raise
-        else:
-            if resp.status_code != 429 and resp.status_code < 500 or attempt == 2:
-                resp.raise_for_status()
-                return resp.json()
-            if _challenged(resp):  # bot protection: never retry, never work around it
-                resp.raise_for_status()
-            retry_after = resp.headers.get("Retry-After", "")
-            if retry_after.isdigit():
-                time.sleep(min(int(retry_after), 30))
-                continue
-        time.sleep(5 * (attempt + 1))
+    h = _host(name)
+    for attempt in range(HTTP_RETRIES + 1):
+        resp = error = None
+        with h.slots:
+            _pace(name)
+            try:
+                resp = requests.request(method, url, headers=headers, timeout=TIMEOUT, **kw)
+            except requests.RequestException as e:
+                error = e
+        if resp is not None and (_challenged(resp) or (resp.status_code != 429 and resp.status_code < 500)):
+            return resp
+        if attempt == HTTP_RETRIES:
+            break
+        asked = _retry_after(resp) if resp is not None else None
+        if asked is not None and asked > RETRY_AFTER_MAX:
+            break
+        # The next _pace() sleeps it off, and every other thread bound for this host waits too.
+        _cool_down(name, asked if asked is not None else _backoff(name, attempt))
+    if resp is None:
+        raise error
+    return resp
+
+
+def _request(method, url, **kw):
+    """JSON from _send; raises for any error status left after the retries."""
+    resp = _send(method, url, **kw)
+    resp.raise_for_status()
+    return resp.json()
 
 
 def _challenged(resp):
@@ -439,19 +554,51 @@ def _challenged(resp):
         resp.status_code in (403, 429) and "text/html" in (resp.headers.get("Content-Type") or ""))
 
 
+class Fetched(list):
+    """A fetcher's rows. `partial` holds the error when paging stopped early: the rows are
+    good (newest first) but the board's other postings were not seen this time."""
+    partial = None
+
+
+def _carry(rows, jobs):
+    out = Fetched(jobs)
+    out.partial = getattr(rows, "partial", None)
+    return out
+
+
+def cap_for(cfg) -> int:
+    """How many US jobs one company may store (SOURCE_CAPS, cfg["max"], MAX_JOBS_PER_COMPANY)."""
+    return min(cfg.get("max") or SOURCE_CAPS.get(cfg.get("ats"), 5000), MAX_JOBS_PER_COMPANY)
+
+
+def company_cap(name) -> int:
+    """cap_for() by display name (blog topics carry the name)."""
+    cfg = next((c for c in COMPANIES.values() if c["name"] == name), {})
+    return cap_for(cfg)
+
+
 def _paged(fetch_page, page_size, cfg):
-    """Collect rows page by page until the cap, a short page, or the reported total."""
-    cap = min(cfg.get("max", MAX_JOBS_PER_COMPANY), MAX_JOBS_PER_COMPANY)
-    rows, offset = [], 0
+    """Collect rows page by page until the cap, a short page, or the reported total.
+
+    A page that still fails after _request's retries ends paging: with nothing fetched the
+    error propagates (the board failed), otherwise the rows so far come back marked partial.
+    Pacing between pages is per host (_pace)."""
+    cap = cap_for(cfg)
+    rows, offset = Fetched(), 0
     while len(rows) < cap:
-        if offset:
-            time.sleep(cfg.get("page_delay", PAGE_DELAY))
-        page, total = fetch_page(offset)
+        try:
+            page, total = fetch_page(offset)
+        except Exception as e:
+            if not rows:
+                raise
+            rows.partial = f"stopped at offset {offset}: {e}"
+            break
         rows.extend(page)
         offset += page_size
         if len(page) < page_size or (total is not None and offset >= total):
             break
-    return rows[:cap]
+    del rows[cap:]
+    return rows
 
 
 def fetch_greenhouse(cfg):
@@ -598,13 +745,11 @@ def fetch_workday(cfg):
     us = _workday_us_facet(first.get("facets"))
     if us:
         state["facets"] = {us[0]: [us[1]]}
-        time.sleep(cfg.get("page_delay", PAGE_DELAY))
         rows = _paged(page, 20, cfg)
     else:
         state["total"] = first.get("total") or 0
-        rest = _paged(lambda off: page(off) if off else (first.get("jobPostings") or [], state["total"] or None),
+        rows = _paged(lambda off: page(off) if off else (first.get("jobPostings") or [], state["total"] or None),
                       20, cfg)
-        rows = rest
     jobs = []
     for j in rows:
         path = j.get("externalPath") or ""
@@ -623,7 +768,7 @@ def fetch_workday(cfg):
             "loc_texts": [where] if where and _MULTI_RE.match(j.get("locationsText") or "") else [],
             "search_us": bool(us),
         }, cfg, "workday"))
-    return jobs
+    return _carry(rows, jobs)
 
 
 def _amazon_html(j):
@@ -640,8 +785,8 @@ def fetch_amazon(cfg):
             "offset": offset, "result_limit": 100, "sort": "recent", "country[]": "USA"})
         return data.get("jobs") or [], data.get("hits")
 
-    jobs = []
-    for j in _paged(page, 100, cfg):
+    rows, jobs = _paged(page, 100, cfg), []
+    for j in rows:
         try:
             posted = datetime.strptime(j.get("posted_date") or "", "%B %d, %Y").isoformat()
         except ValueError:
@@ -657,7 +802,7 @@ def fetch_amazon(cfg):
             "search_us": True,
             "description": _amazon_html(j),
         }, cfg, "amazon"))
-    return jobs
+    return _carry(rows, jobs)
 
 
 def fetch_apple(cfg):
@@ -670,8 +815,8 @@ def fetch_apple(cfg):
         res = data.get("res") or {}
         return res.get("searchResults") or [], res.get("totalRecords")
 
-    jobs = []
-    for j in _paged(page, 20, cfg):
+    rows, jobs = _paged(page, 20, cfg), []
+    for j in rows:
         loc = (j.get("locations") or [{}])[0]
         summary = j.get("jobSummary") or ""
         jobs.append(_job({
@@ -685,7 +830,7 @@ def fetch_apple(cfg):
             # The search API sends the posting's summary section, not the whole posting.
             "description": "".join(f"<p>{p}</p>" for p in summary.split("\n") if p.strip()) or None,
         }, cfg, "apple"))
-    return jobs
+    return _carry(rows, jobs)
 
 
 def fetch_microsoft(cfg):
@@ -697,7 +842,8 @@ def fetch_microsoft(cfg):
         data = data.get("data") or {}
         return data.get("positions") or [], data.get("count")
 
-    return [_job({
+    rows = _paged(page, 10, cfg)
+    return _carry(rows, [_job({
         "id": f"msft-{j.get('id')}",
         "title": j.get("name"),
         "location": "; ".join(j.get("standardizedLocations") or j.get("locations") or []),
@@ -705,7 +851,7 @@ def fetch_microsoft(cfg):
         "url": base + (j.get("positionUrl") or f"/careers/job/{j.get('id')}"),
         "posted": (j.get("postedTs") or 0) * 1000 or None,
         "description": j.get("jobDescription") or j.get("job_description"),
-    }, cfg, "microsoft") for j in _paged(page, 10, cfg)]
+    }, cfg, "microsoft") for j in rows])
 
 
 def fetch_netflix(cfg):
@@ -714,7 +860,8 @@ def fetch_netflix(cfg):
                         params={"domain": "netflix.com", "start": offset, "num": 10})
         return data.get("positions") or [], data.get("count")
 
-    return [_job({
+    rows = _paged(page, 10, cfg)
+    return _carry(rows, [_job({
         "id": f"nflx-{j.get('id')}",
         "title": j.get("name"),
         "location": "; ".join(j.get("locations") or []) or j.get("location"),
@@ -722,7 +869,7 @@ def fetch_netflix(cfg):
         "url": j.get("canonicalPositionUrl"),
         "posted": (j.get("t_create") or 0) * 1000 or None,
         "description": j.get("job_description"),
-    }, cfg, "netflix") for j in _paged(page, 10, cfg)]
+    }, cfg, "netflix") for j in rows])
 
 
 FETCHERS = {
@@ -772,20 +919,29 @@ def finish(job, cfg):
     return True, reason
 
 
-def fetch_company(key: str, cfg: dict, report=None):
+def fetch_company(key: str, cfg: dict, report=None, errors=None):
     """Fetch one board: its US jobs, newest first, capped. None on failure (the caller keeps old rows).
 
-    report, when given, collects (company, id, location, reason, kept) for every posting seen.
+    The result is a Fetched list: `partial` is set when paging stopped early (the caller
+    upserts those rows without pruning). report, when given, collects (company, id, location,
+    reason, kept) for every posting seen; errors (a dict) gets key -> error text on failure.
     """
     fetch = FETCHERS.get(cfg.get("ats", ""))
     if not fetch:
         print(f"Unsupported ATS for {key}: {cfg.get('ats')}")
+        if errors is not None:
+            errors[key] = f"unsupported ATS {cfg.get('ats')}"
         return None
     try:
         jobs = fetch(cfg)
     except Exception as e:
         print(f"{cfg.get('ats')} error for {key}: {e}")
+        if errors is not None:
+            errors[key] = str(e)[:300]
         return None
+    partial = getattr(jobs, "partial", None)
+    if partial:
+        print(f"{cfg.get('ats')} partial fetch for {key} ({len(jobs)} rows): {partial}")
     unique = {}
     for j in jobs:
         j["title"] = (j.get("title") or "").strip()
@@ -804,7 +960,9 @@ def fetch_company(key: str, cfg: dict, report=None):
         if keep:
             kept.append(j)
     kept.sort(key=lambda j: j.get("posted") or "", reverse=True)
-    return kept[:MAX_JOBS_PER_COMPANY]
+    out = Fetched(kept[:cap_for(cfg)])
+    out.partial = partial
+    return out
 
 
 STORED = ("id", "company", "title", "location", "function", "url", "source", "fortune500", "posted",
@@ -812,7 +970,13 @@ STORED = ("id", "company", "title", "location", "function", "url", "source", "fo
           "salary_unit", "salary_source", "visa")
 
 
-def _save_company(conn, cfg, jobs, now):
+def _save_company(conn, cfg, jobs, now, prune=True):
+    """Upsert one board's jobs. prune: delete its rows that were not in this fetch (a full
+    fetch); otherwise (a partial fetch) only rows unseen for STALE_DAYS go. Removed rows are
+    tombstoned so a posting that returns keeps its first_seen. Returns (added, removed)."""
+    company, source = cfg["name"], cfg["ats"]
+    before = {r[0] for r in conn.execute("SELECT id FROM jobs WHERE company = ? AND source = ?",
+                                         (company, source))}
     rows = [{**{k: j.get(k) for k in STORED}, "now": now} for j in jobs]
     conn.executemany(f"""
         INSERT INTO jobs ({", ".join(STORED)}, first_seen, last_seen)
@@ -834,12 +998,44 @@ def _save_company(conn, cfg, jobs, now):
                        THEN jobs.geo ELSE excluded.geo END,
             last_seen = excluded.last_seen
     """, rows)
-    # Postings gone from the board (or no longer in the US) are no longer listed.
     conn.execute("CREATE TEMP TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY)")
     conn.execute("DELETE FROM seen")
     conn.executemany("INSERT OR IGNORE INTO seen (id) VALUES (?)", [(j["id"],) for j in jobs])
-    conn.execute("DELETE FROM jobs WHERE company = ? AND source = ? AND id NOT IN (SELECT id FROM seen)",
-                 (cfg["name"], cfg["ats"]))
+    # Back from the tombstone: the original first_seen, and the Workday description if the
+    # board still sends none.
+    back = {r[0] for r in conn.execute("SELECT id FROM removed WHERE id IN (SELECT id FROM seen)")}
+    conn.execute("""UPDATE jobs SET first_seen = (SELECT r.first_seen FROM removed r WHERE r.id = jobs.id)
+                    WHERE id IN (SELECT id FROM removed WHERE id IN (SELECT id FROM seen))""")
+    keep_desc = ", ".join(f"{c} = r.{c}" for c in _TOMB if c != "first_seen")
+    conn.execute(f"""UPDATE jobs SET {keep_desc} FROM removed r
+                     WHERE r.id = jobs.id AND jobs.description IS NULL AND r.description IS NOT NULL
+                       AND jobs.id IN (SELECT id FROM seen)""")
+    conn.execute("DELETE FROM removed WHERE id IN (SELECT id FROM seen)")
+    # Postings gone from the board (or no longer in the US) are no longer listed.
+    gone = "company = ? AND source = ? AND id NOT IN (SELECT id FROM seen)"
+    args = [company, source]
+    if not prune:
+        gone += " AND last_seen < ?"
+        args.append((datetime.fromisoformat(now) - timedelta(days=STALE_DAYS)).isoformat(timespec="seconds"))
+    cols = ", ".join(_TOMB)
+    conn.execute(f"""INSERT OR REPLACE INTO removed (id, company, source, removed_at, {cols})
+                     SELECT id, company, source, ?, {cols} FROM jobs WHERE {gone}""", [now, *args])
+    removed = conn.execute(f"DELETE FROM jobs WHERE {gone}", args).rowcount
+    added = len({j["id"] for j in jobs} - before - back)
+    return added, removed
+
+
+def _suspect_drop(conn, cfg, jobs, now):
+    """Why a fetch that returned (almost) nothing for a big board should not replace its
+    rows, or None. A drop is believed once the old rows are older than STALE_DAYS."""
+    prev, newest = conn.execute("SELECT COUNT(*), MAX(last_seen) FROM jobs WHERE company = ? AND source = ?",
+                                (cfg["name"], cfg["ats"])).fetchone()
+    if prev < SHRINK_MIN_PREV or len(jobs) >= prev * SHRINK_FLOOR:
+        return None
+    stale = (datetime.fromisoformat(now) - timedelta(days=STALE_DAYS)).isoformat(timespec="seconds")
+    if newest and newest < stale:
+        return None
+    return f"returned {len(jobs)} jobs, had {prev}: kept the old rows"
 
 
 def _migrate(conn):
@@ -883,13 +1079,18 @@ def _set_meta(conn, key, value):
                  "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 
 
+# Boards that page (one request per 10-100 jobs) start first so they are not the long tail.
+_SLOW_FIRST = {"microsoft": 0, "netflix": 0, "apple": 1, "amazon": 1, "workday": 2}
+
+
 def sync(companies=None, path=None, report_path=None, details=None):
     """Fetch every board and upsert its US jobs into SQLite. Failed boards keep their old rows.
 
     Rows are written as each board finishes, then Workday descriptions are fetched for up
     to `details` postings (default WORKDAY_DESC_PER_NIGHT). report_path (or env SYNC_REPORT)
-    gets every posting's classification as JSON lines. Returns counts(), or None if another
-    process is already syncing this DB.
+    gets every posting's classification as JSON lines. The run's stats (per company status,
+    jobs added / removed, errors, duration) are stored as JSON in meta "last_run_stats".
+    Returns counts(), or None if another process is already syncing this DB.
     """
     full = companies is None
     companies = COMPANIES if full else companies
@@ -898,21 +1099,36 @@ def sync(companies=None, path=None, report_path=None, details=None):
     with _sync_lock(path) as got:
         if not got:
             return None
+        started = time.time()
         conn = _connect(path)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         _migrate(conn)
         conn.commit()
 
-        failed, report, reasons = [], [], {}
+        failed, report, reasons, errors, per = [], [], {}, {}, {}
+        order = sorted(companies, key=lambda k: _SLOW_FIRST.get(companies[k].get("ats"), 9))
         with ThreadPoolExecutor(max_workers=SYNC_WORKERS) as pool:
-            futures = {pool.submit(fetch_company, key, cfg, report): key for key, cfg in companies.items()}
+            futures = {pool.submit(fetch_company, key, companies[key], report, errors): key for key in order}
             for fut in as_completed(futures):
                 key = futures.pop(fut)  # drop the reference so saved rows can be freed
-                jobs = fut.result()
+                cfg, jobs = companies[key], fut.result()
+                stat = per[key] = {"name": cfg["name"], "source": cfg.get("ats"), "status": "ok",
+                                   "fetched": 0, "added": 0, "removed": 0}
                 if jobs is None:
                     failed.append(key)
+                    stat.update(status="failed", error=errors.get(key, "fetch failed"))
                     continue
-                _save_company(conn, companies[key], jobs, now)
+                stat["fetched"] = len(jobs)
+                why = _suspect_drop(conn, cfg, jobs, now)
+                if why:
+                    print(f"safety rail for {key}: {why}")
+                    failed.append(key)
+                    stat.update(status="suspect", error=why)
+                    continue
+                partial = getattr(jobs, "partial", None)
+                if partial:
+                    stat.update(status="partial", error=partial)
+                stat["added"], stat["removed"] = _save_company(conn, cfg, jobs, now, prune=not partial)
                 conn.commit()
         for _, source, _, _, _, reason, kept in report:
             k = f"{'kept' if kept else 'dropped'}:{reason}"
@@ -929,50 +1145,59 @@ def sync(companies=None, path=None, report_path=None, details=None):
             for name, source in conn.execute("SELECT DISTINCT company, source FROM jobs").fetchall():
                 if (name, source) not in configured:
                     conn.execute("DELETE FROM jobs WHERE company = ? AND source = ?", (name, source))
+        keep_from = (datetime.fromisoformat(now) - timedelta(days=REMOVED_KEEP_DAYS)).isoformat(timespec="seconds")
+        conn.execute("DELETE FROM removed WHERE removed_at < ?", (keep_from,))
         conn.commit()
+        fetch_seconds = round(time.time() - started)
 
         limit = WORKDAY_DESC_PER_NIGHT if details is None else details
         detail_stats = fetch_workday_details(conn, companies, limit) if limit > 0 else {}
 
+        stats = {"started": now, "duration_s": round(time.time() - started), "fetch_s": fetch_seconds,
+                 "companies": per, "workday_details": detail_stats,
+                 "added": sum(c["added"] for c in per.values()),
+                 "removed": sum(c["removed"] for c in per.values())}
         _set_meta(conn, "last_sync", now)
         _set_meta(conn, "last_sync_failed", ",".join(sorted(failed)))
         _set_meta(conn, "last_sync_report", json.dumps({"postings": reasons, "workday_details": detail_stats},
                                                        sort_keys=True))
+        _set_meta(conn, "last_run_stats", json.dumps(stats, sort_keys=True))
         conn.commit()
         conn.close()
     return counts(path)
 
 
+def last_run_stats(path=None) -> dict:
+    """The stats sync() stored for its last run ({} before the first)."""
+    conn = _connect(path or db_path())
+    row = conn.execute("SELECT value FROM meta WHERE key = 'last_run_stats'").fetchone()
+    conn.close()
+    return json.loads(row[0]) if row else {}
+
+
 # ── Workday descriptions (one request per posting, a capped number per night) ──
 
 def _workday_detail(url, cfg):
-    """jobPostingInfo for one posting: (info, status). status: ok, gone, challenged, error."""
+    """jobPostingInfo for one posting: (info, status). status: ok, gone, challenged, error.
+    Paced per host and retried like every other request (_send)."""
     prefix = f"{workday_host(cfg)}/en-US/{cfg['site']}"
     if not url.startswith(prefix):
         return None, "error"
     api = f"{workday_host(cfg)}/wday/cxs/{cfg['slug']}/{cfg['site']}{url[len(prefix):]}"
-    for attempt in range(3):
-        try:
-            resp = requests.get(api, headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-                                timeout=TIMEOUT)
-        except requests.RequestException:
-            time.sleep(2 * (attempt + 1))
-            continue
-        if _challenged(resp):
-            return None, "challenged"
-        if resp.status_code == 429 or resp.status_code >= 500:
-            wait = resp.headers.get("Retry-After", "")
-            time.sleep(min(int(wait), 60) if wait.isdigit() else 5 * (attempt + 1))
-            continue
-        if resp.status_code in (404, 410):
-            return None, "gone"
-        if resp.status_code != 200:
-            return None, "error"
-        try:
-            return (resp.json() or {}).get("jobPostingInfo") or {}, "ok"
-        except ValueError:
-            return None, "error"
-    return None, "error"
+    try:
+        resp = _send("GET", api)
+    except requests.RequestException:
+        return None, "error"
+    if _challenged(resp):
+        return None, "challenged"
+    if resp.status_code in (404, 410):
+        return None, "gone"
+    if resp.status_code != 200:
+        return None, "error"
+    try:
+        return (resp.json() or {}).get("jobPostingInfo") or {}, "ok"
+    except ValueError:
+        return None, "error"
 
 
 def fetch_workday_details(conn, companies, limit, workers=None):
@@ -1030,7 +1255,7 @@ def fetch_workday_details(conn, companies, limit, workers=None):
             assign = ", ".join(f"{k} = ?" for k in sets)
             conn.execute(f"UPDATE jobs SET {assign} WHERE id = ? AND description IS NULL",
                          (*sets.values(), job_id))
-            if sum(stats.values()) % 200 == 0:
+            if sum(stats.values()) % 100 == 0:  # progress survives a killed run
                 conn.commit()
     conn.commit()
     if stop.is_set():
