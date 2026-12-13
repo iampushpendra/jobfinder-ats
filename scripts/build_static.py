@@ -77,7 +77,9 @@ def build(out, today=None):
     tmp = out.with_name(out.name + ".tmp")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
-    client = create_app().test_client()
+    app = create_app()
+    app.config["BUILD_TODAY"] = today   # pages that link a weekly digest link one this build writes
+    client = app.test_client()
 
     def get(path, status=200):
         resp = client.get(path)

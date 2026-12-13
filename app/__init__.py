@@ -430,7 +430,7 @@ def create_app(test_config=None):
                 "charts": reports.all_charts(), "d": reports.dev_summary(), "laws": reports.PAY_LAWS, "laws_upcoming": reports.PAY_LAWS_UPCOMING,
                 "law_cities": reports.PAY_LAW_CITIES, "min_company": reports.MIN_COMPANY_JOBS,
                 "min_pay": reports.MIN_PAY_N, "page_url": f"{base}/reports/{slug}", "stats": stats(),
-                "us_states": jobdata.geo.US_STATES, "weekly_latest": weekly_dates()[0],
+                "us_states": jobdata.geo.US_STATES, "weekly_latest": weekly_dates(app.config.get("BUILD_TODAY"))[0],
                 "dev_page_set": set(dev_paths())}
 
     def dataset(ctx, name, files, keywords, measured, description=None):
