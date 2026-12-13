@@ -33,7 +33,7 @@
 - **Faster sync.** 16 boards at once (per-host limits keep each site polite), slow paged boards start
   first, Workday descriptions 8 at a time with progress committed every 100.
 - **83 more boards (250 -> 337), dev-first.** US tech employers with many engineering roles, each board
-  probed first and kept only with 5+ US jobs and engineering openings: 37 Greenhouse (Braze, Zipline,
+  probed first and kept only with 5+ US jobs and engineering openings: 38 Greenhouse (Braze, Zipline,
   Pure Storage, Astranis, Compass, Navan, Appian, Varda Space, DigitalOcean, Point72, Rubrik, SambaNova,
   Tailscale, C3 AI, Archer Aviation, Grafana Labs, SentinelOne, Hudson River Trading, Ripple, Addepar,
   Ping Identity, Harness, BILL, Fastly, Snorkel AI, Tower Research Capital, Alloy, Mozilla, Wiz,
