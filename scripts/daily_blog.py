@@ -287,7 +287,7 @@ def plan(jobs, today, done, target=10, min_jobs=5, cooldown_days=30, per_family=
         t["jobs"] = dedupe(filter(t["select"], jobs))
         if t["key"] in recent or t["slug"] in slugs:
             skipped.append((t["key"], "published recently"))
-        elif t["company"] and sum(map(t["select"], jobs)) >= sourcer.MAX_JOBS_PER_COMPANY:
+        elif t["company"] and sum(map(t["select"], jobs)) >= sourcer.company_cap(t["company"]):
             skipped.append((t["key"], "board truncated at the per-company fetch cap"))
         elif len(t["jobs"]) < min_jobs:
             skipped.append((t["key"], f"thin data ({len(t['jobs'])} jobs)"))

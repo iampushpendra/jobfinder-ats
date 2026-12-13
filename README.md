@@ -1,6 +1,6 @@
 # jobfinder-ats
 
-Current version: **5.1.0** (2026-12-13), see [CHANGELOG.md](CHANGELOG.md).
+Current version: **5.1.0** (2026-12-14), see [CHANGELOG.md](CHANGELOG.md).
 
 US job board for Fortune 500 and top tech companies, published as a **static site on Cloudflare Pages**
 (project `fortune500-jobs`, https://fortune500-jobs.loan-book.workers.dev). This Mac rebuilds and deploys it every
@@ -21,9 +21,14 @@ characters), pay (min/max, YEAR or HOUR, from structured fields or the text), vi
 (yes/no/unknown, from the text) and geo tags (state codes, metro slugs, `remote`) for the filters and
 location pages. Workday descriptions come from the per-job endpoint, `WORKDAY_DESC_PER_NIGHT` per sync.
 
-Tunables (env): `MAX_JOBS_PER_COMPANY` (default 500), `SYNC_WORKERS` (default 8), `JOB_PAGE_CAP`
+Tunables (env): per-source caps on stored US jobs per company (`SOURCE_CAPS` in `app/sourcer.py`:
+Greenhouse/Lever/Ashby 5000, Workday 2000, Amazon 10000, Apple 6000, Microsoft 1500, Netflix 1000;
+override one with `MAX_JOBS_<ATS>`, all with the ceiling `MAX_JOBS_PER_COMPANY`, default 10000),
+`SYNC_WORKERS` (default 16 boards at once), `PAGE_DELAY` / `HOST_CONCURRENCY` (default 0.25 s between
+requests and 2 in flight per host; `HOST_RULES` slows Amazon, Apple, Microsoft and Netflix further),
+`HTTP_RETRIES` (default 4, exponential backoff, Retry-After honoured), `JOB_PAGE_CAP`
 (default 15000 job detail pages), `LOCATION_MIN_JOBS` (default 15 jobs for a location page),
-`WORKDAY_DESC_PER_NIGHT` (default 3000), `WORKDAY_DESC_WORKERS` (default 4).
+`WORKDAY_DESC_PER_NIGHT` (default 3000), `WORKDAY_DESC_WORKERS` (default 8).
 
 ## Local development
 
@@ -65,18 +70,31 @@ other jobs, so the nightly deploy uploads only new and changed pages. The build 
 
 ## Nightly pipeline
 
-`scripts/nightly.sh`, run by launchd at 22:30 (`scripts/com.pushpendra.jobfinder-nightly.plist`, wrapped in
-`caffeinate -i`):
+`scripts/nightly.sh`, run by launchd (`scripts/com.pushpendra.jobfinder-nightly.plist`, wrapped in
+`caffeinate -i`) at 22:30, and also every 30 minutes and at login with `--scheduled`: only the first
+start after a 22:30 slot does any work (`scripts/pipeline.py due`), so a run missed while the Mac slept
+or was off happens once when it is back. A run holds `logs/.nightly.lock` (owner pid inside); a lock
+whose owner died, or older than `NIGHTLY_LOCK_MAX_AGE` (4 h, the stuck owner is stopped), is taken over.
 
-1. `git pull --ff-only` (picks up merged code);
-2. one full sync into `~/.local/share/jobfinder-ats/jobs.db` (kept between nights, so first-seen dates
-   survive and a board that fails tonight keeps yesterday's rows); stops if fewer than `NIGHTLY_MIN_JOBS`
-   (default 1000) jobs;
-3. writes the day's blog posts from that DB and commits + pushes `content/blog` on master
+1. `git pull --ff-only` on master (picks up merged code);
+2. one full sync into `~/.local/share/jobfinder-ats/jobs.db`, kept between nights. A board that fails
+   tonight keeps yesterday's rows; one that pages part-way (throttled) has its rows upserted without
+   pruning; a company that had 200+ jobs and returns under 10% of them is treated as failed (rows kept,
+   unless they are already 3+ days stale). Removed postings are tombstoned for 30 days, so a job that
+   comes back keeps its first-seen date (and any Workday description) instead of counting as new;
+3. safety rails (`scripts/pipeline.py check`): no deploy if fewer than `NIGHTLY_MIN_JOBS` (1000) jobs or
+   the total fell more than `NIGHTLY_MAX_DROP` (25%) since the last good run (`NIGHTLY_FORCE_DEPLOY=1`
+   overrides once). Run stats (per source and company, new/removed, errors, duration) are kept as JSON
+   in `JOBFINDER_STATE_DIR` (default `~/.local/share/jobfinder-ats`: `last_run.json` is the baseline);
+4. writes the day's blog posts from that DB and commits + pushes `content/blog` on master
    (`scripts/daily_blog.py --db ... --publish`; a failure here only skips the posts);
-4. builds `dist/` and deploys it: `npx -y wrangler@4 pages deploy dist --project-name fortune500-jobs
-   --branch main` (creates the project on first run). Pages deploys are atomic; any failure exits
-   nonzero and the previous deploy stays live.
+5. builds `dist/`, adds `dist/status.json` (last run, totals, sources ok/failed; no paths or errors),
+   and deploys it with `npx -y wrangler@4 deploy` (atomic: the previous version stays live on failure);
+6. IndexNow for changed URLs.
+
+Every run ends with a short summary (new and removed jobs, per-source counts, boards not refreshed,
+duration) in `logs/last-run-summary.txt` and `logs/run-summaries.log`; a failed or refused run also
+posts a macOS notification.
 
 Log: `logs/nightly.log`. Settings go in `~/.config/jobfinder-ats/env` (chmod 600, never committed):
 
@@ -89,9 +107,11 @@ Log: `logs/nightly.log`. Settings go in `~/.config/jobfinder-ats/env` (chmod 600
 Without a token, wrangler uses its own login (`npx wrangler@4 login`). Install the schedule:
 
     cp scripts/com.pushpendra.jobfinder-nightly.plist ~/Library/LaunchAgents/
-    launchctl load ~/Library/LaunchAgents/com.pushpendra.jobfinder-nightly.plist
+    launchctl bootout gui/$(id -u)/com.pushpendra.jobfinder-nightly 2>/dev/null
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.pushpendra.jobfinder-nightly.plist
 
-Run once by hand: `scripts/nightly.sh` (`NIGHTLY_NO_DEPLOY=1` builds without deploying).
+Run once by hand: `scripts/nightly.sh` (`NIGHTLY_NO_DEPLOY=1` builds without deploying or pushing blog
+posts, `NIGHTLY_NO_BLOG=1` skips the blog step).
 
 ## Hiring-data blog
 

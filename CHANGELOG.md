@@ -1,6 +1,51 @@
 # Changelog
 
-## 5.1.0 (2026-12-13)
+## 5.1.0 (2026-12-14)
+### Pipeline
+- **Higher caps, per source.** The flat 500-jobs-per-company cap is gone: `SOURCE_CAPS` in `app/sourcer.py`
+  (Greenhouse/Lever/Ashby 5000, Workday 2000, Amazon 10000 (its search stops at offset 10000), Apple 6000,
+  Microsoft 1500, Netflix 1000), `MAX_JOBS_<ATS>` to override one, `MAX_JOBS_PER_COMPANY` (now 10000) as
+  the ceiling. The blog's "board truncated" check uses each company's own cap (`sourcer.company_cap`).
+- **Retries and pacing.** Every request (lists and Workday details) goes through one layer: up to
+  `HTTP_RETRIES` (4) retries on 429, 5xx and network errors with exponential backoff and jitter,
+  Retry-After honoured (seconds or HTTP date; give up if it asks for more than 10 min), bot challenges
+  never retried. Requests are paced per host (`PAGE_DELAY` 0.25 s, `HOST_CONCURRENCY` 2) and a 429 holds
+  every thread bound for that host; `HOST_RULES` paces Microsoft and Netflix (Eightfold, 8 s, one at a
+  time, 30 s backoff base) and Amazon/Apple (1 s).
+- **Partial fetches count.** A paged board that is throttled part-way keeps what it fetched: those rows
+  are upserted and nothing is pruned (rows unseen for `STALE_DAYS`, 3, still go).
+- **Safety rails.** A company that had 200+ jobs and returns under 10% of them keeps its old rows (unless
+  they are already stale). `scripts/pipeline.py check` refuses the deploy, and says why, when the total
+  falls more than 25% from the last good run or under `NIGHTLY_MIN_JOBS`; `NIGHTLY_FORCE_DEPLOY=1`
+  overrides once.
+- **first_seen survives a missed night.** Removed postings go to a `removed` table for 30 days; one that
+  comes back keeps its first_seen and any Workday description (so it is neither "new" nor refetched).
+- **Run stats and visibility.** `sync()` stores per-company status (ok / partial / failed / suspect),
+  error, jobs fetched, added and removed, durations and Workday detail outcomes (meta `last_run_stats`).
+  `scripts/pipeline.py` keeps the last good run as JSON in `JOBFINDER_STATE_DIR`, writes a short run
+  summary to `logs/last-run-summary.txt` and `logs/run-summaries.log`, posts a macOS notification when a
+  run fails or is refused, and writes a public `dist/status.json` (last run, totals, sources ok/failed,
+  failed companies; no paths or error texts).
+- **Missed and stuck runs.** launchd also starts the job every 30 minutes and at login; `pipeline.py due`
+  lets only the first start after a 22:30 slot run, so a slot missed while the Mac slept or was off runs
+  once on return. `logs/.nightly.lock` records its owner; a dead owner's lock, or one older than
+  `NIGHTLY_LOCK_MAX_AGE` (4 h, the stuck run is stopped), is taken over.
+- **Faster sync.** 16 boards at once (per-host limits keep each site polite), slow paged boards start
+  first, Workday descriptions 8 at a time with progress committed every 100.
+- **83 more boards (250 -> 337), dev-first.** US tech employers with many engineering roles, each board
+  probed first and kept only with 5+ US jobs and engineering openings: 38 Greenhouse (Braze, Zipline,
+  Pure Storage, Astranis, Compass, Navan, Appian, Varda Space, DigitalOcean, Point72, Rubrik, SambaNova,
+  Tailscale, C3 AI, Archer Aviation, Grafana Labs, SentinelOne, Hudson River Trading, Ripple, Addepar,
+  Ping Identity, Harness, BILL, Fastly, Snorkel AI, Tower Research Capital, Alloy, Mozilla, Wiz,
+  Wikimedia Foundation, Yext, Honeycomb, Labelbox, Fireblocks, Blend, Sourcegraph, Gemini, Warp),
+  33 Ashby (Crusoe, Lambda, ClickHouse, Mercor, Cognition, LangChain, Temporal, Socure, Cohere (hq CA),
+  Supabase, Zip, Cribl, Suno, Physical Intelligence, Render, Amplitude, Writer, Abridge, ElevenLabs
+  (hq GB), Ironclad, NerdWallet, Strava, Anyscale, Webflow, Snyk, Character.AI, Airbyte, Pinecone, Dave,
+  Redis, Acorns, Quora, Railway), 2 Lever (Veeva, Wealthfront) and 10 Workday (Leidos, GlobalFoundries,
+  Cadence, NCR Voyix, Unisys, Trimble, PTC, eBay, Ciena, athenahealth): about 8,100 US jobs, ~3,400 of
+  them engineering/developer titles, on 2026-12-13.
+- `git pull` in nightly.sh only on master; `NIGHTLY_NO_DEPLOY` no longer pushes blog posts;
+  `NIGHTLY_NO_BLOG=1` skips the blog. IndexNow retries 429/5xx and honours `JOBFINDER_STATE_DIR`.
 
 ### SEO
 - **Dev-first site, nothing removed.** New `app/tech.py` classifies each job's role family (mobile,
