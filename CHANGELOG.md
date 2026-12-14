@@ -2,6 +2,12 @@
 
 ## 5.1.0 (2026-12-14)
 ### Pipeline
+- **Google Indexing API.** `scripts/google_indexing.py` runs after IndexNow each night: URL_UPDATED for job
+  pages Google hasn't been told about (newest first), URL_DELETED for job pages gone from the sitemap,
+  within the default 200/day quota (`GOOGLE_INDEXING_DAILY`). Service account
+  `indexing-bot@jobfinder-indexing-517618.iam.gserviceaccount.com` (key in
+  `~/.config/jobfinder-ats/google-indexing-sa.json`, never committed) is a verified owner of the site through
+  `static/google254757b2901b40c1.html`: keep that file, or Google stops accepting the notifications.
 - **Higher caps, per source.** The flat 500-jobs-per-company cap is gone: `SOURCE_CAPS` in `app/sourcer.py`
   (Greenhouse/Lever/Ashby 5000, Workday 2000, Amazon 10000 (its search stops at offset 10000), Apple 6000,
   Microsoft 1500, Netflix 1000), `MAX_JOBS_<ATS>` to override one, `MAX_JOBS_PER_COMPANY` (now 10000) as
