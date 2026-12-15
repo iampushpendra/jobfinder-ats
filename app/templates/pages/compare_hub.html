@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% block title %}Best Job Sites for Fortune 500 and Big Tech Jobs ({{ checked[:4] }}): Honest Comparison{% endblock %}
+{% block meta_description %}Indeed, LinkedIn, Glassdoor, ZipRecruiter, Levels.fyi, Simplify, HiringCafe and Wellfound compared for finding jobs at Fortune 500 and top tech companies: what each is best at, and when to use which.{% endblock %}
+{% block og_title %}Which job site to use for big-company jobs{% endblock %}
+{% block og_description %}An honest comparison of eight job sites, with sources.{% endblock %}
+{% block content %}
+<article class="content-page report">
+    {{ breadcrumbs([("US jobs", "/"), ("Compare job sites", None)]) }}
+    <p class="report-kicker">Comparison · facts checked {{ checked }}</p>
+    <h1>Best job sites for Fortune 500 and big-tech jobs</h1>
+    <p class="lede">No single job site is best for everything. Here is what each major site is best at, so you can pick the right one for the search you're doing. We run one of them, the Fortune 500 Job Board, and we say where the others beat us.</p>
+
+    <section class="content-section">
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Site</th><th>Best for</th><th>Compare</th></tr></thead>
+            <tbody>
+            <tr><td><strong>Fortune 500 Job Board</strong></td><td>Every open US role at {{ t.companies }} Fortune 500 and top tech companies, from their own careers pages, with published pay and visa statements ({{ t.jobs | num }} roles)</td><td>—</td></tr>
+            {% for c in competitors %}<tr><td><a href="{{ c.url }}" rel="nofollow noopener">{{ c.name }}</a></td><td>{{ c.use_them[0] }}</td><td><a href="/compare/{{ c.slug }}">vs us</a></td></tr>
+            {% endfor %}</tbody>
+        </table></div>
+    </section>
+
+    <section class="content-section">
+        <h2>How we compare</h2>
+        <p>We check each site's public documentation and reporting, link the sources on its page, and date the check ({{ checked }}). We list where the other site is better first. If something is out of date, <a href="https://github.com/iampushpendra/jobfinder-ats/issues" rel="nofollow noopener">tell us</a>.</p>
+    </section>
+</article>
+{% endblock %}

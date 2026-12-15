@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_job_card.html" import job_card %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% if sub == 'highest-paying' %}{% set title_text = "Highest-Paying Jobs at " ~ company.name ~ ": Top Published Salaries (US)" %}
+{% elif sub == 'remote' %}{% set title_text = "Remote Jobs at " ~ company.name ~ ": " ~ ('{:,}'.format(total)) ~ " US Openings" %}
+{% elif sub == 'entry-level' %}{% set title_text = company.name ~ " Entry-Level, New Grad & Intern Jobs: " ~ ('{:,}'.format(total)) ~ " Openings" %}
+{% else %}{% set title_text = company.name ~ " " ~ role_name ~ " Jobs in the US: " ~ ('{:,}'.format(total)) ~ " Openings" %}{% endif %}
+
+{% set what = (role_name ~ " roles") if role_name else ("remote roles" if sub == "remote" else "entry-level, new grad and intern roles") %}
+{% block title %}{{ title_text }}{% endblock %}
+{% block meta_description %}{% if sub == 'highest-paying' %}The best-paid open {{ company.name }} jobs{% else %}{{ total | num }} {{ company.name }} {{ what }}{% endif %} as of {{ as_of }}{% if pay %}, published pay ${{ pay.p25_k }}K–${{ pay.p75_k }}K (middle half, {{ pay.n }} postings){% endif %}, straight from {{ company.name }}'s careers page.{% endblock %}
+{% block og_title %}{{ heading }}{% endblock %}
+{% block og_description %}{{ total | num }} roles from {{ company.name }}'s own careers page, refreshed nightly.{% endblock %}
+
+{% block content %}
+<article class="content-page">
+    {{ breadcrumbs([("US jobs", "/"), (company.name, "/companies/" ~ company_key), (heading, None)]) }}
+    <h1>{{ heading }}</h1>
+    <p class="lede">
+    {% if sub == 'highest-paying' %}The best-paid open roles at <strong>{{ company.name }}</strong> by the top of their published pay range, as of {{ as_of }}: {{ with_pay | num }} of its {{ all_jobs | num }} US postings state pay{% if pay %}, and the middle half of those ranges sits at ${{ pay.p25_k }}K–${{ pay.p75_k }}K a year{% endif %}.
+    {% else %}<strong>{{ company.name }}</strong> has <strong>{{ total | num }} {{ what }}</strong> open in the US as of {{ as_of }}{% if pay %}; {{ with_pay | num }} list pay, with a median published range of ${{ pay.median_low_k }}K–${{ pay.median_high_k }}K a year{% endif %}.
+    {% endif %} Every listing comes from {{ company.name }}'s own careers page, refreshed nightly.</p>
+
+    <section class="jobs-listing" aria-label="{{ heading }}">
+        <p class="results-count">{{ total | num }} role{{ 's' if total != 1 }}{% if total > cards | length %} · showing {{ cards | length }}{% endif %} · <a href="/?co={{ company.name | urlencode }}{{ '&exp=intern' if sub == 'entry-level' else '&mode=remote' if sub == 'remote' else '' }}">search and filter them</a></p>
+        {% for job, v in cards %}{{ job_card(job, v) }}{% endfor %}
+    </section>
+
+    <section class="related-links">
+        <h2>More {{ company.name }} jobs</h2>
+        <div class="link-group">
+            <a href="/companies/{{ company_key }}">All {{ all_jobs | num }} {{ company.name }} jobs</a>
+            {% for x in siblings %}<a href="/companies/{{ company_key }}/{{ x }}">{{ sub_label(x, company.name) }}</a>{% endfor %}
+            {% if role_name %}<a href="/roles/{{ sub }}">{{ role_name }} jobs at every company</a>{% endif %}
+        </div>
+    </section>
+</article>
+{% endblock %}

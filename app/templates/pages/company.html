@@ -9,12 +9,25 @@
 {% block og_description %}{{ total }} open {{ company.name }} jobs in the United States, from the company's careers page.{% endblock %}
 
 
+{% block extra_head %}{% if data %}<script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+    {"@type": "Question", "name": "Is " ~ company.name ~ " hiring right now?", "acceptedAnswer": {"@type": "Answer", "text": "Yes: " ~ company.name ~ " has " ~ ('{:,}'.format(total)) ~ " open US roles as of " ~ as_of ~ ", " ~ profile.new_7d ~ " of them posted in the last 7 days" ~ ((", mostly in " ~ (profile.teams | map('first') | list)[:3] | join(', ')) if profile.teams else "") ~ "."}},
+    {"@type": "Question", "name": "How much does " ~ company.name ~ " pay?", "acceptedAnswer": {"@type": "Answer", "text": (company.name ~ " publishes a pay range on " ~ data.pay_pct ~ "% of its US postings" ~ ((", typically $" ~ data.pay.median_low_k ~ "K to $" ~ data.pay.median_high_k ~ "K a year") if data.pay else "") ~ ".")}},
+    {"@type": "Question", "name": "Does " ~ company.name ~ " hire remotely?", "acceptedAnswer": {"@type": "Answer", "text": profile.remote ~ " of its open US roles are remote (" ~ data.remote_pct ~ "%)" ~ (", and " ~ data.hybrid ~ " are hybrid." if data.hybrid else ".")}},
+    {"@type": "Question", "name": "Does " ~ company.name ~ " sponsor visas?", "acceptedAnswer": {"@type": "Answer", "text": data.visa_yes ~ " of its open US postings say they sponsor work visas and " ~ data.visa_no ~ " say they don't; the rest don't say."}}]} | tojson }}</script>{% endif %}{% endblock %}
+
 {% block content %}
 <article class="content-page">
     {{ breadcrumbs([("US jobs", "/"), (company.name, None)]) }}
 
     <h1>{{ company.name }} Jobs in the US</h1>
     <p class="lede"><strong>{{ company.name }}</strong> has <strong>{{ '{:,}'.format(total) }}{{ '+' if data and data.capped }} open US roles</strong> as of {{ as_of }}{% if data and data.jobs >= min_share %}: {{ data.pay_pct }}% list a pay range{% if data.pay %} (typically ${{ data.pay.median_low_k }}K–${{ data.pay.median_high_k }}K a year){% endif %} and {{ data.remote_pct }}% are remote{% endif %}{% if data and data.visa_yes %}; {{ data.visa_yes }} posting{{ 's' if data.visa_yes != 1 }} say {{ company.name }} sponsors work visas{% endif %}. Read from its {{ ats_name }} every night; every link opens the official posting. <a href="{{ rss }}">RSS</a></p>
+
+    {% if subs %}
+    <nav class="link-group" aria-label="Browse {{ company.name }} jobs">
+        {% for x in subs %}<a class="chip-link" href="/companies/{{ company_key }}/{{ x }}">{{ sub_label(x, company.name) }}</a>{% endfor %}
+        {% if visa_page %}<a class="chip-link" href="/visa-sponsorship/{{ company_key }}">Does {{ company.name }} sponsor visas?</a>{% endif %}
+    </nav>
+    {% endif %}
 
     {% if jobs %}
     <section class="jobs-listing" aria-label="{{ company.name }} job openings">
@@ -49,9 +62,28 @@
     </section>
     {% endif %}
 
+    {% if profile.teams or profile.metros or profile.role_pay %}
+    <section class="content-section" id="what-hiring">
+        <h2>What {{ company.name }} is hiring for</h2>
+        <p>{{ profile.new_7d | num }} roles posted in the last 7 days · {{ profile.remote | num }} remote · {{ profile.entry | num }} entry-level, new grad or intern.</p>
+        {% if profile.teams %}<div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Function</th><th>Open roles</th></tr></thead>
+            <tbody>{% for name, n in profile.teams %}<tr><td>{{ name }}</td><td>{{ n | num }}</td></tr>{% endfor %}</tbody>
+        </table></div>{% endif %}
+        {% if profile.metros %}<h3>Where</h3>
+        <p>{% for name, n in profile.metros %}{{ name }} ({{ n | num }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+        {% if profile.role_pay %}<h3>Published pay by role at {{ company.name }}</h3>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Role</th><th>Postings with pay</th><th>Median range</th><th>Middle half</th></tr></thead>
+            <tbody>{% for r in profile.role_pay %}<tr><td>{% if r.role in subs %}<a href="/companies/{{ company_key }}/{{ r.role }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td><td>{{ r.n | num }}</td><td>${{ r.median_low_k }}K–${{ r.median_high_k }}K</td><td>${{ r.p25_k }}K–${{ r.p75_k }}K</td></tr>{% endfor %}</tbody>
+        </table></div>{% endif %}
+    </section>
+    {% endif %}
+
     <section class="related-links">
         <h2>Related searches</h2>
         <div class="link-group">
+            <a href="/compare">Best job sites for big-company jobs</a>
             <a href="/reports/hiring-index">US Hiring Index</a>
             <a href="/locations/remote">Remote US jobs</a>
             <a href="/roles/software-engineer">Software engineer jobs</a>

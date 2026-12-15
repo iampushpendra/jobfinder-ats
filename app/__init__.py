@@ -14,7 +14,7 @@ from functools import lru_cache
 
 from flask import Flask, abort, jsonify, render_template, request, Response
 
-from . import agents, blog, companies_meta, jobdata, reports, sourcer, tech
+from . import agents, blog, companies_meta, compare, jobdata, reports, sourcer, tech
 from .jobdata import LOCATION_SLUGS, ROLE_SLUGS, ROLE_TERMS
 
 POSTS_PER_PAGE = 20
@@ -175,6 +175,10 @@ def site_paths(today=None):
     paths += [("/open-data", None), ("/embed-jobs", None), ("/embed", None)]
     paths += [("/tools", None)] + [(f"/tools/{slug}", None) for slug, _, _ in TOOLS]
     paths += [(f"/visa-sponsorship/{key}", None) for key in visa_company_keys()]
+    paths += [("/compare", None)] + [(f"/compare/{c['slug']}", None) for c in compare.COMPETITORS]
+    live = set(live_company_keys())
+    paths += [(f"/companies/{key}/{sub}", None) for key, subs in sorted(reports.company_subpages().items())
+              if key in live for sub in subs]
     paths += [(p, None) for p in dev_paths()]
     return paths
 
@@ -375,7 +379,8 @@ def create_app(test_config=None):
         total = sourcer.count_jobs(company=cfg["name"])
         if not total:
             abort(404)  # no US jobs: no page (a real 404, not an empty page)
-        jobs = sourcer.search_jobs(company=cfg["name"], limit=PAGE_LIST_LIMIT)
+        everything = sourcer.search_jobs(company=cfg["name"])
+        jobs = everything[:PAGE_LIST_LIMIT]
         s = reports.summary()
         data = next((c for c in s["companies"] if c["company"] == cfg["name"]), None)
         return render_template("pages/company.html",
@@ -386,9 +391,50 @@ def create_app(test_config=None):
                                data=data, as_of=s["totals"]["as_of"], min_share=reports.MIN_COMPANY_JOBS,
                                rss=f"/feeds/company/{company_key}.xml",
                                visa_page=company_key in visa_company_keys(),
+                               profile=reports.company_profile(everything),
+                               subs=reports.company_subpages().get(company_key, []), sub_label=sub_label,
                                website=companies_meta.website(company_key),
                                noindex=total < COMPANY_THIN_JOBS,
                                stats=stats())
+
+    def sub_label(sub, name):
+        if sub in ROLE_SLUGS:
+            return f"{name} {ROLE_SLUGS[sub]} jobs"
+        return {"remote": f"Remote jobs at {name}", "entry-level": f"Entry-level and intern jobs at {name}",
+                "highest-paying": f"Highest-paying jobs at {name}"}[sub]
+
+    @app.route("/companies/<company_key>/<sub>")
+    def company_sub(company_key, sub):
+        cfg = sourcer.COMPANIES.get(company_key)
+        subs = reports.company_subpages().get(company_key, [])
+        if not cfg or sub not in subs or not live_company(company_key):
+            abort(404)
+        everything = sourcer.search_jobs(company=cfg["name"])
+        picked = reports.company_sub_jobs(everything, sub)
+        ranges = [reports.annual_range(j) for j in picked if reports.annual_range(j)]
+        s = reports.summary()
+        shown = picked[:reports.SUB_LIST]
+        return render_template("pages/company_sub.html", company=cfg, company_key=company_key, sub=sub,
+                               heading=sub_label(sub, cfg["name"]), total=len(picked), all_jobs=len(everything),
+                               pay=reports.pay_stats(ranges), with_pay=len(ranges), cards=with_views(shown),
+                               role_name=ROLE_SLUGS.get(sub), siblings=[x for x in subs if x != sub],
+                               sub_label=sub_label, as_of=s["totals"]["as_of"], stats=stats())
+
+    @app.route("/compare")
+    def compare_hub():
+        s = reports.summary()
+        return render_template("pages/compare_hub.html", competitors=compare.COMPETITORS, t=s["totals"],
+                               checked=compare.CHECKED, ghost=compare.GHOST_SOURCES, stats=stats())
+
+    @app.route("/compare/<slug>")
+    def compare_page(slug):
+        c = compare.SLUGS.get(slug)
+        if not c:
+            abort(404)
+        s = reports.summary()
+        return render_template("pages/compare.html", c=c, t=s["totals"], checked=compare.CHECKED,
+                               others=[o for o in compare.COMPETITORS if o["slug"] != slug],
+                               ghost=compare.GHOST_SOURCES, stats=stats())
 
     @app.route("/roles/<role_slug>")
     def role_page(role_slug):

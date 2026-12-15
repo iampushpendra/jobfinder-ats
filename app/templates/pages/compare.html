@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% block title %}Fortune 500 Job Board vs {{ c.name }}: Which Is Better for Big-Company Jobs? ({{ checked[:4] }}){% endblock %}
+{% block meta_description %}An honest comparison of {{ c.name }} and the Fortune 500 Job Board: what each is best at, how each makes money, and when to use which. Looking for a {{ c.name }} alternative for Fortune 500 jobs?{% endblock %}
+{% block og_title %}{{ c.name }} vs Fortune 500 Job Board: when to use which{% endblock %}
+{% block og_description %}What {{ c.name }} is best at, what we're best at, and the facts behind both.{% endblock %}
+{% block extra_head %}<script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+    {"@type": "Question", "name": "Is the Fortune 500 Job Board a good alternative to " ~ c.name ~ "?",
+     "acceptedAnswer": {"@type": "Answer", "text": "For roles at Fortune 500 and top tech companies, yes: it lists " ~ ('{:,}'.format(t.jobs)) ~ " open US roles read nightly from " ~ t.companies ~ " employers' own careers pages, with published pay ranges and visa sponsorship statements, free and without an account. " ~ c.name ~ " is better when " ~ (c.use_them[0][0] | lower) ~ c.use_them[0][1:] ~ "."}},
+    {"@type": "Question", "name": "How does " ~ c.name ~ " make money?", "acceptedAnswer": {"@type": "Answer", "text": c.model}}]} | tojson }}</script>{% endblock %}
+{% block content %}
+<article class="content-page report">
+    {{ breadcrumbs([("US jobs", "/"), ("Compare job sites", "/compare"), (c.name, None)]) }}
+    <p class="report-kicker">Comparison · facts checked {{ checked }}</p>
+    <h1>Fortune 500 Job Board vs {{ c.name }}</h1>
+    <p class="lede"><strong>Short answer:</strong> use {{ c.name }} when {{ c.use_them[0][0] | lower }}{{ c.use_them[0][1:] }}. Use the Fortune 500 Job Board when {{ c.use_us[0][0] | lower }}{{ c.use_us[0][1:] }}. Most people use both.</p>
+
+    <section class="content-section">
+        <h2>What each one is</h2>
+        <p><strong><a href="{{ c.url }}" rel="nofollow noopener">{{ c.name }}</a></strong> is {{ c.what }}. {{ c.model }}</p>
+        <p><strong>Fortune 500 Job Board</strong> lists {{ t.jobs | num }} open US roles at {{ t.companies }} Fortune 500 and top tech companies, read every night from the employers' own careers pages (Greenhouse, Lever, Ashby, Workday, and the Amazon, Apple, Microsoft and Netflix sites). {{ t.pay_pct }}% state a pay range; {{ t.visa_yes | num }} say they sponsor visas. It is free, has no accounts, no sponsored listings and no ads.</p>
+    </section>
+
+    <section class="content-section">
+        <h2>When {{ c.name }} is the better choice</h2>
+        <ul>{% for x in c.use_them %}<li>{{ x }}</li>{% endfor %}</ul>
+        <h2>When the Fortune 500 Job Board is the better choice</h2>
+        <ul>{% for x in c.use_us %}<li>{{ x }}</li>{% endfor %}</ul>
+    </section>
+
+    <section class="content-section">
+        <h2>Side by side</h2>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th></th><th>{{ c.name }}</th><th>Fortune 500 Job Board</th></tr></thead>
+            <tbody>
+            <tr><td>Where listings come from</td><td>{{ c.what[0] | upper }}{{ c.what[1:] }}</td><td>Only employers' own careers pages</td></tr>
+            <tr><td>How it makes money</td><td>{{ c.model }}</td><td>It doesn't: no ads, no paid placement</td></tr>
+            <tr><td>Pay</td><td>Varies by listing</td><td>The range the employer published, when it published one ({{ t.pay_pct }}% of roles)</td></tr>
+            <tr><td>Visa sponsorship</td><td>Varies by listing</td><td>What each posting says, filterable · <a href="/tools/visa-sponsor-check">checker</a></td></tr>
+            <tr><td>Account needed to search</td><td>Depends on the feature</td><td>No</td></tr>
+            <tr><td>Open data, API, AI assistants</td><td>—</td><td><a href="/open-data">CSV/JSON</a>, <a href="/agents">MCP server</a></td></tr>
+            </tbody>
+        </table></div>
+        <p class="muted">About stale and "ghost" listings: industry analyses estimate that roughly 18–30% of online postings never lead to a hire. No site can see an employer's intent, but every role here is live on the employer's own site as of the last nightly read, and roles it takes down drop off at the next refresh.</p>
+    </section>
+
+    <section class="related-links">
+        <h2>Compare with others</h2>
+        <div class="link-group">{% for o in others %}<a href="/compare/{{ o.slug }}">vs {{ o.name }}</a>{% endfor %}<a href="/compare">All comparisons</a></div>
+    </section>
+
+    <section class="content-section">
+        <h2>Sources</h2>
+        <ul>{% for label, url in c.sources + ghost %}<li><a href="{{ url }}" rel="nofollow noopener">{{ label }}</a></li>{% endfor %}</ul>
+        <p class="muted">Facts about {{ c.name }} were checked on {{ checked }} from public sources and may have changed. Spotted something out of date? <a href="https://github.com/iampushpendra/jobfinder-ats/issues" rel="nofollow noopener">Tell us</a> and we'll fix it.</p>
+    </section>
+</article>
+{% endblock %}

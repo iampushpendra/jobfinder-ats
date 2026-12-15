@@ -82,6 +82,39 @@ class GrowthTest(unittest.TestCase):
             client = create_app().test_client()
             self.assertEqual(client.get(f"/visa-sponsorship/{keys[0]}").status_code, 404)
 
+    def test_company_subpages_and_rich_company_page(self):
+        from app import reports
+        with mock.patch.object(reports, "SUB_MIN_JOBS", 1), mock.patch.object(reports, "SUB_MIN_PAY", 1):
+            reports._SUB_CACHE.clear()
+            client = create_app().test_client()
+            subs = reports.company_subpages()["fakeco"]
+            self.assertTrue(subs)
+            for sub in subs:
+                r = client.get(f"/companies/fakeco/{sub}")
+                self.assertEqual(r.status_code, 200, sub)
+                self.assertIn("FakeCo", r.get_data(as_text=True))
+            self.assertEqual(client.get("/companies/fakeco/not-a-sub").status_code, 404)
+            page = client.get("/companies/fakeco").get_data(as_text=True)
+            self.assertIn(f'href="/companies/fakeco/{subs[0]}"', page)
+            self.assertIn('"@type": "FAQPage"', page)
+            self.assertIn("What FakeCo is hiring for", page)
+            self.assertIn(f"/companies/fakeco/{subs[0]}<", client.get("/sitemap-pages.xml").get_data(as_text=True))
+        reports._SUB_CACHE.clear()
+
+    def test_compare_pages(self):
+        from app import compare
+        client = create_app().test_client()
+        hub = client.get("/compare").get_data(as_text=True)
+        for c in compare.COMPETITORS:
+            self.assertIn(f'href="/compare/{c["slug"]}"', hub)
+            html = client.get(f"/compare/{c['slug']}").get_data(as_text=True)
+            self.assertIn(f"Fortune 500 Job Board vs {c['name']}", html)
+            self.assertIn("When " + c["name"] + " is the better choice", html)
+            for _, url in c["sources"]:
+                self.assertIn(url, html)
+        self.assertEqual(client.get("/compare/nope").status_code, 404)
+        self.assertTrue((self.dist / "compare" / "indeed.html").exists())
+
     def test_hub_ledes_open_with_the_answer(self):
         company = (self.dist / "companies" / "fakeco.html").read_text()
         self.assertRegex(company, r'<p class="lede"><strong>FakeCo</strong> has <strong>[\d,]+\+? open US roles</strong> as of 20')

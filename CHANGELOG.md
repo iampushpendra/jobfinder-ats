@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.5.0 (2026-12-15)
+- **Long-tail company pages** (~590): `/companies/<key>/<role>` (e.g. Amazon Software Engineer jobs),
+  `/remote`, `/entry-level` and `/highest-paying`, each only where a company has at least 15 matching
+  roles (30 postings with pay for highest-paying). Pay stats per page, links between siblings.
+- **Richer company pages**: links to those pages, what the company is hiring for (by function), where
+  (top metros), published pay by role, new in the last 7 days, and FAQPage markup (hiring now? pay?
+  remote? visas?).
+- **Comparison pages**: `/compare` (best job sites for big-company jobs) and `/compare/<site>` for
+  Indeed, LinkedIn Jobs, Glassdoor, ZipRecruiter, Levels.fyi, Simplify, HiringCafe and Wellfound:
+  when each is the better choice (theirs first), how each makes money, side-by-side table, dated
+  sources (`app/compare.py`, checked 2026-12-15). Footer link "Compare job sites".
+
 ## 5.4.0 (2026-12-15)
 - **"Does <company> sponsor H-1B visas?" pages** at `/visa-sponsorship/<key>` for every company whose
   live postings say yes or no at least 5 times (~87): a one-line verdict, counts, the postings that

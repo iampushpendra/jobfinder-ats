@@ -1048,3 +1048,92 @@ def dev_open_data_files(d, base_url, as_of):
             dict(meta, fields=fields, rows=[{f: r.get(f) for f in fields} for r in rows]), ensure_ascii=False,
             separators=(",", ":")))
     return files
+
+
+# ── Company profiles and long-tail company pages ────────────────────
+
+SUB_MIN_JOBS = 15          # jobs a company sub-page needs (role, remote, entry-level)
+SUB_MIN_PAY = 30           # postings with pay for a "highest-paying" page
+SUB_LIST = 100             # jobs listed on a sub-page
+SUB_KINDS = {"remote": "Remote", "entry-level": "Entry-level", "highest-paying": "Highest-paying"}
+
+
+def _sub_kind(j):
+    """The non-role sub-pages a job belongs to."""
+    out = []
+    if jobdata.work_mode(j["title"], j["location"], j.get("workplace")) == "remote":
+        out.append("remote")
+    if jobdata.level(j["title"]) == "intern":
+        out.append("entry-level")
+    return out
+
+
+_SUB_CACHE = {}
+
+
+def company_subpages(path=None):
+    """{company key: [sub slug, ...]} for every company sub-page worth building (cached per DB state)."""
+    path = path or sourcer.db_path()
+    stamp = (path, jobdata._db_stamp(path))
+    if stamp in _SUB_CACHE:
+        return _SUB_CACHE[stamp]
+    keys = jobdata.company_keys()
+    counts, pay = defaultdict(Counter), Counter()
+    for j in sourcer.search_jobs(path=path):
+        key = keys.get(j["company"])
+        if not key:
+            continue
+        role = role_of(j)
+        if role:
+            counts[key][role] += 1
+        for k in _sub_kind(j):
+            counts[key][k] += 1
+        pay[key] += bool(annual_range(j))
+    out = {}
+    for key, c in counts.items():
+        subs = [s for s in jobdata.ROLE_SLUGS if c[s] >= SUB_MIN_JOBS]
+        subs += [k for k in ("remote", "entry-level") if c[k] >= SUB_MIN_JOBS]
+        if pay[key] >= SUB_MIN_PAY:
+            subs.append("highest-paying")
+        if subs:
+            out[key] = subs
+    _SUB_CACHE.clear()
+    _SUB_CACHE[stamp] = out
+    return out
+
+
+def company_sub_jobs(jobs, sub):
+    """The jobs on a company sub-page, in display order."""
+    if sub in jobdata.ROLE_SLUGS:
+        return [j for j in jobs if role_of(j) == sub]
+    if sub == "highest-paying":
+        return sorted((j for j in jobs if annual_range(j)), key=lambda j: -annual_range(j)[1])
+    return [j for j in jobs if sub in _sub_kind(j)]
+
+
+def company_profile(jobs):
+    """What a company is hiring for, where, and what it pays, from its current postings."""
+    teams, metros, roles = Counter(), Counter(), defaultdict(list)
+    role_n = Counter()
+    week_ago = (date.today() - timedelta(days=7)).isoformat()
+    new_7d = remote = entry = 0
+    for j in jobs:
+        teams[team(j["title"])] += 1
+        for t in (j.get("geo") or "").split():
+            if t in jobdata.METRO_NAMES:
+                metros[jobdata.METRO_NAMES[t]] += 1
+        r = role_of(j)
+        if r:
+            role_n[r] += 1
+            rng = annual_range(j)
+            if rng:
+                roles[r].append(rng)
+        kinds = _sub_kind(j)
+        remote += "remote" in kinds
+        entry += "entry-level" in kinds
+        new_7d += (j.get("posted") or "")[:10] > week_ago
+    role_pay = [{"role": r, "name": jobdata.ROLE_SLUGS[r], "jobs": role_n[r], **pay_stats(roles[r])}
+                for r in jobdata.ROLE_SLUGS if pay_stats(roles[r])]
+    return {"teams": [(t, n) for t, n in teams.most_common(8) if t != "Other"][:6],
+            "metros": metros.most_common(6), "role_pay": role_pay, "role_jobs": role_n,
+            "new_7d": new_7d, "remote": remote, "entry": entry}
