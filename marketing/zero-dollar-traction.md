@@ -209,14 +209,157 @@ link exchanges and PBNs; scraping sites that forbid it (our sources are public A
 
 ---
 
+# Part 2: deeper reading (2026-12-15)
+
+A second, longer pass: first-hand posts from founders of the sites closest to ours (Levels.fyi,
+Layoffs.fyi, HiringCafe, Remote OK, JobBoardSearch, Hasjob, Simplify's GitHub job lists), Indie
+Hackers threads read in full with comments (Reddit bans, HN and PH postmortems, pSEO/GEO teardowns),
+and Substack posts. What follows is only what is new versus Part 1. Reddit itself could not be read
+directly (blocked for automated reading), so Reddit lessons come from founders reporting on Reddit.
+
+## 13. What the closest comparables did
+
+| Site | What got the first traffic ($0) | What we copy |
+|---|---|---|
+| **Levels.fyi** | Founders answered "what level is X at Google?" questions on Blind with a link to a simple comparison chart; others started sharing the link within days. Never paid for ads; ran on Google Forms + Sheets for years. Later: long comp-trend reports posted to Reddit/HN. | Answer pay/level/sponsorship questions on Blind, r/cscareerquestions, r/h1b with the exact page that answers it (company + role salary page), only when it fully answers the question. |
+| **Layoffs.fyi** | One side project, one number, updated constantly. Became the default citation for NYT, Bloomberg, WSJ; ~1M monthly views. | Own one citable number: **"open roles at Fortune 500 companies this week"**. Position as *the hiring counterpart to Layoffs.fyi*. A `/hiring-index` page with the number, a chart PNG, a CSV, a one-line "cite as", and methodology. |
+| **HiringCafe** | Started as a curated spreadsheet of 10,000 hard-to-find jobs shared for laid-off friends; the sheet went viral repeatedly. Grew to 1.3M-2M MAU with $0 marketing via Reddit and word of mouth (self-reported). | Publish a **free public Google Sheet / CSV**: "every Fortune 500 job posted in the last 7 days that lists pay" (and one for visa sponsorship). A spreadsheet is the most shareable unit in job-seeker communities. |
+| **Simplify (GitHub job lists)** | `SimplifyJobs/New-Grad-Positions` is just a README table of jobs, updated constantly: ~18.4K stars; every row links back to Simplify. | A public GitHub repo, e.g. `fortune500-new-grad-jobs`, whose README table our nightly job regenerates. Students search GitHub for exactly this. (Creating it is your call: it is public.) |
+| **Remote OK (2015)** | Aggregator that credits and links every source; every filter combination is an indexable URL; launch on PH (#1, ~28K uniques day 1, his estimate), r/digitalnomad #1, HN front page. Added email capture 5 minutes into launch: 3,723 signups (3.5%). Shipped feature requests from the Reddit thread the same day. Press came to him; he never pitched. | Have RSS/Substack capture live **before** any launch. Ship one requested feature during the launch thread and reply saying so. |
+| **JobBoardSearch (Aug 2026, $100K lifetime)** | One feed pipeline powers six channels: site, SEO pages, a **26K-member subreddit it owns**, a Reddit bot posting jobs hourly, a free Telegram alert bot, and AI citations (attributed via Bing Webmaster Tools). Ugly PHP site; "don't confuse improving the product with improving the business". | Our nightly pipeline can feed the same set for free: own subreddit (daily digest post), Telegram channel, Bluesky account. Stop polishing; ship distribution. |
+| **Hasjob (2011)** | Tweeted every job; employers retweeted their own posting, bringing their audience. No logins, no payments at first. | Auto-post notable jobs (pay listed, new grad, visa) to Bluesky/X/LinkedIn page and tag the company; recruiters reshare their own roles. |
+| **qualified.ie (niche board)** | Daily Instagram stories of new jobs: 212 uniques and 30 email signups in 26 days. | Low priority; shows that small, daily, owned posting works but slowly. |
+
+## 14. Indexing: the "dumped 15,000 pages on day 1" problem (do first)
+
+Several teardowns agree: on a new, low-authority domain, publishing hundreds or thousands of
+templated pages at once leaves most of them "Discovered" or "Crawled - currently not indexed".
+The ones that indexed well **ramped up gradually** (one went 1-3 pages/day to 11-19/day over 4
+weeks and got 283/400 indexed, first clicks at week 3). We launched with ~15,800 sitemap URLs
+(15,000 job pages, 760 hub pages, 46 posts), and GSC shows 0 indexed and the homepage as
+"Crawled - currently not indexed". That fits the pattern.
+
+1. **Lead with the 760 hub pages, not 15,000 jobs.** Keep `sitemap-pages.xml` and the blog as the
+   main sitemaps. Shrink `sitemap-jobs.xml` to the newest ~1,000 jobs that list pay, and let the
+   Indexing API (built for JobPosting pages) handle the rest. Grow it as pages get indexed.
+2. **Pilot then scale** (Cavuno): 40-50 strongest pages first; if under half are indexed after
+   two weeks, fix the template before adding more.
+3. **"Crawled, not indexed" is a quality verdict; fix the template, not the URL.** Group the GSC
+   list by folder; the thin template is the problem. Resubmitting unchanged pages does nothing.
+4. **Link from indexed pages**: each important page linked from 3-5 relevant pages with
+   descriptive anchors; home page links straight to the top 50 company pages and top role pages.
+5. **Expired jobs**: return 410 (or set `validThrough` in the past) and drop them from the sitemap
+   the same night; a board accumulates thousands of dead job pages per month otherwise.
+6. **One page per intent** (Favors.dev): their editorial post sat at position ~76 because it
+   competed with their own hub at ~27. Don't write blog posts that target the same query as a hub.
+7. **Judge on impressions first**: average position *drops* as pages are added; that's normal.
+8. **Check GSC Crawl stats** for slow responses (Cloudflare is fast; confirm it).
+
+(These are code/config changes for a later session; nothing changed yet.)
+
+## 15. AI search: measuring it and what actually gets cited
+
+1. **Bing Webmaster Tools is the free AI-visibility dashboard**: JobBoardSearch's founder could
+   attribute AI citations only there, not in analytics (ChatGPT search leans on Bing's index).
+2. **Find hidden AI traffic**: ChatGPT adds `utm_source=chatgpt.com` to many links; mobile AI apps
+   drop the referrer, so direct visits landing on deep pages (job 4,000, not the home page) are
+   mostly AI or copy-paste.
+3. **Answer in the first 100 words.** One analysis of 1.2M ChatGPT answers: ~44% of citations
+   come from the first 30% of a page. Hub pages should open with a one-sentence factual answer
+   ("Amazon has 4,212 open US roles; 61% list pay; median posted pay for SWE is $X").
+4. **Reddit (~12%) and Wikipedia (~13%) are ChatGPT's top cited sources**: a good Reddit answer
+   that cites our data can be quoted by assistants for months.
+5. **llms.txt is cheap but barely read**: one site saw 84 of 62,100 AI-bot hits on it (~0.1%).
+   Keep it; don't expect traffic from it. Google says it neither helps nor hurts.
+6. **Monthly check**: ask ChatGPT, Claude, Perplexity, Gemini 10-20 real questions ("which Fortune
+   500 companies sponsor H-1B for data scientists", "Microsoft software engineer salary range") and
+   log who gets cited.
+7. **Verified today**: robots.txt allows every crawler, and OAI-SearchBot gets a 200. (Common
+   mistake: blocking GPTBot also blocks ChatGPT search indexing on some setups.)
+
+## 16. Reddit: rules from founders who got banned
+
+1. **New account + link post = removed by automod within minutes, often silently.** Check every
+   post and comment from a logged-out private window an hour later.
+2. **30 days of comments before any post**: 5-10 a day, 75-150 words, sort by *rising* (not hot),
+   reply to everyone who replies. Comment on things unrelated to jobs too.
+3. **Never post to several subreddits within minutes**, never ask for upvotes, never use a second
+   account from the same device (Reddit links accounts; it counts as ban evasion). If banned,
+   appeal politely in modmail.
+4. **Typing too fast or sounding like AI trips filters.** Claude can draft notes and numbers;
+   write the actual comment in your own words.
+5. **Read the last month's top posts** of a subreddit before posting: story-first titles and real
+   back-and-forth beat bare links.
+6. **Subreddits made for "I built this"**: r/SideProject, r/buildinpublic (with account history).
+   r/SaaS: no self-promotion; r/startups: weekly thread only.
+7. **High-scam topics need extra care.** Visa and job-hunting subs see scammers constantly; a new
+   account offering "job help" looks like one. Read and upvote for weeks first in r/h1b and r/f1visa.
+8. **F5Bot (free)** emails you when keywords appear on Reddit/HN: "does * sponsor h1b",
+   "fortune 500 jobs", "salary range for", "job board for". Reply fast; the first hour matters.
+
+## 17. Launches: realistic numbers so they don't disappoint
+
+- **Show HN**: only ~2.3% of submissions reach the front page; the median scores 2 points. An indie
+  front page is ~800-2,400 visitors over 48 hours (a first-hand postmortem: ~500 uniques, 6K page
+  views, then a long tail of a few dozen a day). What made the second attempt work: a personal
+  story, how it works, what broke, framed "as a lesson, not a launch", and something readers could
+  use right away (their free-datasets page got 450 views). Title matters most: not "producty".
+  Tue-Thu, mid-morning US Eastern. New accounts get flagged; comment on HN for weeks first.
+  Draft title: *Show HN: I track 90,000 open jobs at Fortune 500 companies every night (free API + MCP)*.
+- **Newsjacking on HN** (Simple Analytics): when news breaks in our niche (layoffs, an H-1B rule
+  or fee change, a new pay-transparency law), publish our data take within hours and submit it.
+- **Product Hunt**: a spike then a cliff; results range from tens of visitors to ~5K. Treat it as a
+  backlink and a checkbox, not a growth engine.
+- **Launches amplify an existing signal; they don't create one.** Launch after the free tools and
+  the Substack exist, so the spike lands somewhere that keeps people.
+
+## 18. New channels from this round (all $0)
+
+1. **Open data mirrors**: a weekly snapshot CSV on Kaggle, Hugging Face Datasets, GitHub and
+   Zenodo, each card linking to the site as the canonical source. Data people cite datasets in
+   notebooks, papers and posts; Kaggle search weights tags heavily.
+2. **Public spreadsheet** (HiringCafe model), refreshed nightly.
+3. **GitHub README job repo** (Simplify model), regenerated nightly.
+4. **Owned channels fed by the nightly job** (JobBoardSearch model): own subreddit with a daily
+   digest, a Telegram channel, a Bluesky account. Each needs an account you create.
+5. **The Hiring Index** (Layoffs.fyi model): one citable weekly number with a "cite as" line.
+6. **Public data + our data = local stories**: combine our postings with free DOL H-1B LCA
+   disclosure data and BLS figures, then send one personal email per regional reporter ("Texas
+   Fortune 500 employers list pay on only 18% of postings"). An agency campaign built only on free
+   government data this way earned ~50 links. Note: H-1B lookup sites are crowded (MyVisaJobs,
+   H1BGrader, h1binfo, h1btrends); our angle is **live open roles** plus past filings, which they lack.
+7. **Q&A that ranks**: Quora questions already on Google ("does Amazon sponsor H-1B"); find ones
+   with many views and few answers via `site:quora.com "does * sponsor h1b"`. Answer with numbers.
+8. **Substack Notes**: ~20 minutes a day; one writer credits Notes for ~70% of subscribers.
+   Recommendation swaps with similar-sized career newsletters add tens of readers a week each.
+   Comment early and well on larger career writers' posts.
+9. **LinkedIn**: link in the first comment, not the post body; comment within 30 minutes on big
+   career creators' posts; plain-text or PDF-carousel data posts; 3-5 a week, one topic for 90 days.
+10. **Discord**: CS-career and new-grad Discord servers with a #resources or #self-promo channel
+    are less fragile than Reddit.
+11. **Ship in public during every launch thread**: implement one request the same day and reply.
+
+## 19. What this reading changed
+
+1. **Indexing triage moved to day 1** (section 14). More pages are not the bottleneck; indexed
+   pages are.
+2. **Positioning**: "the hiring counterpart to Layoffs.fyi": one number, cited weekly.
+3. **Distribution assets that copy proven formats** (spreadsheet, GitHub README, own subreddit)
+   rank above more directory submissions.
+4. **Claude drafts, you write the posts**: copy-pasted AI text gets filtered and reads badly.
+5. **Expectations**: HN ~500-2,000 visitors, PH tens to hundreds. Compounding comes from indexed
+   pages, AI citations and owned channels (Substack, subreddit, RSS), not launch days.
+
+---
+
 ## 30-day plan (owner = you; drafts = Claude)
 
 | Week | Do |
 |---|---|
-| 1 | GSC fixes + Bing Webmaster Tools. MCP Registry, Smithery, Glama, PulseMCP, awesome-mcp-servers PR. Start commenting usefully in r/h1b, r/f1visa, r/cscareerquestions (no links). Start the Substack (issue #1 = this week's digest). |
-| 2 | Build the visa sponsor checker. Show HN (data angle). r/datasets post. First journalist pitches (Source of Sources, Qwoted free). |
-| 3 | r/dataisbeautiful [OC] chart. r/SideProject + r/webdev build story. Product Hunt + 10 free directories. 5 university career center emails. |
-| 4 | Salary range checker. r/ClaudeAI / r/mcp demo. LinkedIn data post every weekday. Review numbers; double down on whichever channel sent the most engaged visitors. |
+| 1 | **Indexing triage (section 14)**: shrink the jobs sitemap, link home to top hubs, 410 expired jobs; then GSC resubmit + Bing Webmaster Tools. MCP Registry, Smithery, Glama, PulseMCP, awesome-mcp-servers PR. Start commenting usefully (no links) in r/h1b, r/f1visa, r/cscareerquestions, Blind; set up F5Bot. Start the Substack (issue #1 = this week's digest) and daily Notes. |
+| 2 | Build the visa sponsor checker (live roles + public DOL filings). Publish the public spreadsheet and the GitHub new-grad README repo. Kaggle + Hugging Face dataset mirrors. First journalist pitches (Source of Sources, Qwoted free). |
+| 3 | Launch the weekly Hiring Index page. r/dataisbeautiful [OC] chart. Show HN (lesson framing, Tue-Thu). r/SideProject build story. Product Hunt + 10 free directories. 5 university career center emails. |
+| 4 | Salary range checker. Own subreddit + Telegram/Bluesky daily digest from the nightly job. r/ClaudeAI / r/mcp demo. LinkedIn data post 3-5x/week. Review numbers (GSC indexed count, Bing AI citations, weekly uniques); double down on the best channel. |
 
 Traction checkpoint for the custom domain: ~1,000 weekly visitors for 3 straight weeks, or the first
 links from real publications. Until then, everything points at the workers.dev URL.
@@ -236,3 +379,7 @@ links from real publications. Until then, everything points at the workers.dev U
 - Data posts: [Randal Olson on r/dataisbeautiful traffic](https://www.randalolson.com/2014/05/27/celebrating-2-years-of-research-blogging-by-analyzing-my-blog/), [Why posts get removed there](https://www.randalolson.com/2016/03/18/why-posts-get-removed-from-rdataisbeautiful/), [Fathom on the Reddit hug](https://fathom.info/notebook/9109/)
 - Journalist platforms: [HARO alternatives for founders](https://www.wearefounders.uk/haro-alternatives-for-founders/), [Ahrefs on HARO alternatives](https://ahrefs.com/blog/haro-alternatives), [Backlinko on HARO alternatives](https://backlinko.com/haro-alternatives)
 - HN: [Show HN guide with data](https://dev.to/iris1031/how-to-launch-on-hacker-news-the-show-hn-guide-real-data-461e), [What the HN front page did for my app](https://dev.to/garysieling/what-the-hacker-news-front-page-did-for-my-app)
+
+- Round 2 (2026-12-15), comparables: [Levels.fyi doing things that don't scale](https://www.alexanderjarvis.com/levels-doing-things-that-dont-scale/), [Levels.fyi founder story](https://startupfounderstories.com/stories/levels-fyi-zuhayeer-musa), [Layoffs.fyi (Wikipedia)](https://en.wikipedia.org/wiki/Layoffs.fyi), [HiringCafe pre-seed and $0-marketing growth](https://thenextweb.com/news/hiringcafe-6-8m-pre-seed-ai-talent-agent), [HiringCafe review](https://www.dreamworkhq.com/blog/hiring-cafe-review), [SimplifyJobs/New-Grad-Positions](https://github.com/SimplifyJobs/New-Grad-Positions), [Pieter Levels: How I built Remote OK](https://levels.io/remote-ok), [Hasjob and others in "Driving traffic to a niche job board"](https://www.indiehackers.com/post/how-to-drive-traffic-to-a-niche-job-board-what-to-prioritize-dlZ88TukbxlNkvj6zRz4), [Niche job board: 1 month in](https://www.indiehackers.com/post/building-a-niche-job-board-1-month-in-efa72c82bd), [Growing a niche job board plan](https://www.indiehackers.com/post/my-plan-for-growing-my-niche-job-board-just-launched-a7ca7fc25b)
+- Round 2, SEO / indexing / GEO: [Favors.dev pSEO teardown](https://favors.dev/blog/programmatic-seo-for-indie-hackers), [SEO/GEO traffic in 6 weeks (and comments)](https://www.indiehackers.com/post/how-i-built-seo-geo-and-got-traffic-in-6-weeks-from-day-0-500eb37586), [Cavuno: pSEO for job boards](https://cavuno.com/blog/programmatic-seo-for-job-boards), [CiteClip: 51 to 1,000 impressions plan](https://citeclip.com/blog/seo-for-indie-hackers-51-to-1000-impressions), [New pSEO pages not indexing](https://pseolint.dev/symptoms/new-pages-not-getting-indexed), [Discovered vs Crawled](https://searchbop.com/guides/discovered-currently-not-indexed/), [Favors.dev: getting cited by ChatGPT/Perplexity](https://favors.dev/blog/how-to-get-cited-by-chatgpt-perplexity), [Get cited by ChatGPT, Claude, Perplexity](https://www.tooljunction.io/guides/get-cited-by-chatgpt-perplexity)
+- Round 2, Reddit / HN / PH / channels: [Which subreddits got you banned (144 comments)](https://www.indiehackers.com/post/founders-which-subreddits-got-you-banned-and-which-ones-worked-44495892ef), [Reddit playbook learned the hard way](https://www.indiehackers.com/post/the-complete-reddit-marketing-playbook-for-indie-hackers-everything-i-learned-the-hard-way-a86b00d197), [Simple Analytics: first 100 customers](https://1millionarr.substack.com/p/part-1-how-to-get-your-first-100), [Show HN numbers](https://jakeinsight.com/side-income/2026-04-11-developer-income-from-hackernews-show-hn-projects/), [PH: placed 3rd, earned $543](https://www.producthunt.com/p/indiemerger/we-placed-3rd-on-product-hunt-and-earned-543), [0 to 20K visitors, no budget](https://penpaperpizza.substack.com/p/0-to-20k-traffic-no-budget-pure-indie), [Publishing a dataset to Zenodo, Kaggle, HF](https://dev.to/adnxx1wsx/publishing-an-open-dataset-to-zenodo-kaggle-and-hugging-face-without-a-data-team-15k1), [Public-data digital PR (Fery Kaszoni)](https://www.spicymargarita.co/archive/pr-link-building), [First 1,000 Substack subscribers](https://www.writestack.io/blog/first-1000-substack-subscribers), [Substack Notes growth](https://hanselsapkota.substack.com/p/i-spent-3-years-getting-my-first), [LinkedIn organic reach 2026](https://www.perroly.com/blog/linkedin-organic-2026-what-works)
