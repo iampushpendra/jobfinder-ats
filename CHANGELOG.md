@@ -6,7 +6,8 @@
   (keyword, location, company, work mode, visa sponsorship, minimum pay, posting age, level, stack,
   Fortune 500; paging; a `see_all` link to the same search on the site), `get_job` (description, pay,
   apply link from the job page's JobPosting data), `list_companies`, `salary_data`, `market_summary`.
-  Search reuses `static/jobs.js` over the JSON shards, so it answers exactly as the site does.
+  Search reuses `static/jobs.js` over the JSON shards, so it answers exactly as the site does; it reads
+  4 shards ahead in parallel, so a cold full scan takes about 1-2 s instead of 7-10 s.
 - **JSON API** `/api/search` and `/api/job`, with an OpenAPI 3.1 spec at `/openapi.json` (GPT Actions,
   function calling). CORS open.
 - **`llms.txt` and `llms-full.txt`**, generated nightly with live numbers (every company, location,

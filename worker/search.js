@@ -6,6 +6,7 @@ import J from '../static/jobs.js';
 
 const PAY_STEPS = [50, 75, 100, 125, 150, 200];
 const MAX_LIMIT = 50;
+const READ_AHEAD = 4;   // shards fetched in parallel ahead of the one being filtered
 const cache = { feed: null, shards: new Map() };
 
 export function resetCache() {
@@ -95,6 +96,8 @@ export async function search(env, origin, base, args) {
   const found = [];
   const run = { ...crit, sort: 'recent' };
   for (let i = 0; i < sizes.length && found.length < want; i++) {
+    // Read ahead: a cold isolate would otherwise fetch the shards one after another.
+    for (let k = i + 1; k <= Math.min(sizes.length - 1, i + READ_AHEAD); k++) shard(env, origin, name, k).catch(() => {});
     const rows = J.decodeShard(await shard(env, origin, name, i));
     for (const j of J.filterJobs(rows, run, now, f.ctx)) {
       found.push(j);
