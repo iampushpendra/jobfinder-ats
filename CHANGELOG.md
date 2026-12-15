@@ -1,5 +1,23 @@
 # Changelog
 
+## 5.6.0 (2026-12-15)
+### Closed listings come off the site
+- **Nightly link check** (`app/liveness.py`, `LINKCHECK_PER_NIGHT`, 5,000 in the nightly job): asks each
+  source whether a posting still exists, the one way that works for it (measured): Greenhouse redirects
+  closed postings to `?error=true`; Lever, Ashby, Netflix and Apple return 404/410; Workday's posting
+  endpoint (`/wday/cxs/...`) returns 404; Amazon's `/en/jobs/<id>.json` redirects while the job exists and
+  404s after. Postings the feed did not confirm go first. A gone posting is removed (tombstoned). Page text
+  is never used (live Apple pages say "no longer available" in their template). Paced per host through
+  `sourcer._send`; a bot challenge or 5 inconclusive answers stop a host for the night.
+- **Expiry**: a posting neither its feed nor the link check has confirmed for 3 days (`STALE_DAYS`) is
+  removed; it comes back with its first_seen if the feed recovers. Skipped if it would remove over 25%
+  of all postings.
+- Workday postings whose detail endpoint says "gone" are now removed (they were only marked checked).
+- Job pages: "closed or broken? Report it" link (prefilled GitHub issue). A removed job's URL shows
+  "This job has closed" with a search for similar open roles. The nightly summary reports the check.
+- Tried on a copy of the live database: 300 checks in 103 s; 166 Target / Northrop Grumman postings whose
+  feeds failed were confirmed live; 2 closed Workday postings removed (verified by hand).
+
 ## 5.5.0 (2026-12-15)
 - **Long-tail company pages** (~590): `/companies/<key>/<role>` (e.g. Amazon Software Engineer jobs),
   `/remote`, `/entry-level` and `/highest-paying`, each only where a company has at least 15 matching

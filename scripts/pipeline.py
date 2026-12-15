@@ -183,6 +183,7 @@ def collect(db=None) -> dict:
         "failed": {k: {"name": s["name"], "source": s["source"], "status": s["status"], "error": s.get("error")}
                    for k, s in per.items() if s["status"] != "ok"},
         "workday_details": run.get("workday_details", {}),
+        "liveness": run.get("liveness", {}),
     }
 
 
@@ -271,6 +272,9 @@ def summary(current: dict, baseline: dict | None, result: str, step: str = "", c
         if current.get("workday_details"):
             lines.append("workday descriptions: " + ", ".join(f"{k} {v}" for k, v in
                                                               sorted(current["workday_details"].items())))
+        if current.get("liveness"):
+            lines.append("closed-listing check: " + ", ".join(f"{k} {v}" for k, v in
+                                                               sorted(current["liveness"].items()) if v is not None))
         for p in current.get("refused") or []:
             lines.append(f"refused: {p}")
     elif result != "ok":

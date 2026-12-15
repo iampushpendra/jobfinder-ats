@@ -16,6 +16,7 @@
 #   NIGHTLY_NO_BLOG=1 (skip blog)   NIGHTLY_MAX_DROP=0.25   NIGHTLY_FORCE_DEPLOY=1 (override the rails once)
 #   NIGHTLY_LOCK_MAX_AGE=14400 (s)  NIGHTLY_SLOT=22:30      JOBFINDER_STATE_DIR=~/.local/share/jobfinder-ats
 #   WORKDAY_DESC_PER_NIGHT=3000  WORKDAY_DESC_WORKERS=8     SYNC_REPORT=logs/sync-report.jsonl
+#   LINKCHECK_PER_NIGHT=5000   LINKCHECK_WORKERS=8   (app/liveness.py)
 #   SYNC_WORKERS=16  MAX_JOBS_<ATS>=...  (per-source caps, see app/sourcer.py SOURCE_CAPS)
 set -eu
 setopt pipefail
@@ -46,6 +47,7 @@ PROJECT=${CF_PAGES_PROJECT:-fortune500-jobs}
 DB=${JOBS_DB:-$HOME/.local/share/jobfinder-ats/jobs.db}
 mkdir -p "$(dirname "$DB")"
 export JOBS_DB=$DB
+export LINKCHECK_PER_NIGHT=${LINKCHECK_PER_NIGHT:-5000}   # app/liveness.py: drop postings that are gone
 
 # A lock whose owner died, or that is older than NIGHTLY_LOCK_MAX_AGE (the owner is then
 # stopped), is taken over; a live run's lock makes this one exit.

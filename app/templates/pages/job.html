@@ -45,7 +45,7 @@
     {% if desc %}
     <section class="content-section job-description">
         <h2>Job description</h2>
-        <p class="source-line">From {{ job.company }}'s careers page ({{ v.host }}). Check the posting for the latest version before you apply.</p>
+        <p class="source-line">From {{ job.company }}'s careers page ({{ v.host }}). Check the posting for the latest version before you apply. We check that postings are still open every night; closed or broken? <a href="https://github.com/iampushpendra/jobfinder-ats/issues/new?title={{ ('Closed listing: ' ~ request.path) | urlencode }}&body={{ ('Job page: ' ~ site_url ~ request.path ~ '\nApply link: ' ~ job.url ~ '\nWhat happened: ') | urlencode }}" rel="nofollow noopener">Report it</a>.</p>
         <div class="desc-body">{{ desc | safe }}</div>
         <div class="detail-actions detail-actions-end">
             <a class="btn btn-solid btn-lg" href="{{ job.url }}" target="_blank" rel="noopener nofollow">{{ v.apply_label }} <span class="btn-icon">↗</span></a>

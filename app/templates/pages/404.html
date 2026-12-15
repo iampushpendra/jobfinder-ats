@@ -7,12 +7,27 @@
 
 {% block content %}
 <article class="content-page empty-state">
-    <h1>Page not found</h1>
-    <p>Sorry, we couldn't find that page. The job may have closed, or the page has moved.</p>
+    <h1 id="nf-title">Page not found</h1>
+    <p id="nf-text">Sorry, we couldn't find that page. The job may have closed, or the page has moved.</p>
     <div class="cta-group">
         <a href="/" class="btn btn-solid">Browse US jobs</a>
         <a href="/reports" class="btn btn-ghost">Hiring data reports</a>
         <a href="/blog" class="btn btn-ghost">Read the blog</a>
     </div>
 </article>
+<script>
+(function () {
+    var m = location.pathname.match(/^\/jobs\/(.+)-[0-9a-f]{6,}$/);
+    if (!m) return;
+    // /jobs/<title>-<company>-<key>: the posting closed and the nightly check removed it.
+    var words = m[1].split('-').slice(0, 4).join(' ');
+    document.getElementById('nf-title').textContent = 'This job has closed';
+    var p = document.getElementById('nf-text');
+    p.textContent = 'The employer took this posting down, so we removed it. Similar roles that are open now: ';
+    var a = document.createElement('a');
+    a.href = '/?q=' + encodeURIComponent(words);
+    a.textContent = 'search "' + words + '"';
+    p.appendChild(a);
+})();
+</script>
 {% endblock %}

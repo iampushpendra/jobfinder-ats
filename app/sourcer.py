@@ -1116,6 +1116,20 @@ def _save_company(conn, cfg, jobs, now, prune=True):
     return added, removed
 
 
+def remove_jobs(conn, ids, now):
+    """Tombstone and delete postings by id (a posting that comes back keeps its first_seen).
+    Returns how many were removed."""
+    if not ids:
+        return 0
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS drop_ids (id TEXT PRIMARY KEY)")
+    conn.execute("DELETE FROM drop_ids")
+    conn.executemany("INSERT OR IGNORE INTO drop_ids (id) VALUES (?)", [(i,) for i in ids])
+    cols = ", ".join(_TOMB)
+    conn.execute(f"""INSERT OR REPLACE INTO removed (id, company, source, removed_at, {cols})
+                     SELECT id, company, source, ?, {cols} FROM jobs WHERE id IN (SELECT id FROM drop_ids)""", (now,))
+    return conn.execute("DELETE FROM jobs WHERE id IN (SELECT id FROM drop_ids)").rowcount
+
+
 def _suspect_drop(conn, cfg, jobs, now):
     """Why a fetch that returned (almost) nothing for a big board should not replace its
     rows, or None. A drop is believed once the old rows are older than STALE_DAYS."""
@@ -1243,9 +1257,12 @@ def sync(companies=None, path=None, report_path=None, details=None):
 
         limit = WORKDAY_DESC_PER_NIGHT if details is None else details
         detail_stats = fetch_workday_details(conn, companies, limit) if limit > 0 else {}
+        from . import liveness  # noqa: E402  (imports sourcer)
+        link_stats = liveness.run_checks(conn, companies, now)
+        link_stats["expired"] = liveness.expire(conn, now) if full else 0
 
         stats = {"started": now, "duration_s": round(time.time() - started), "fetch_s": fetch_seconds,
-                 "companies": per, "workday_details": detail_stats,
+                 "companies": per, "workday_details": detail_stats, "liveness": link_stats,
                  "added": sum(c["added"] for c in per.values()),
                  "removed": sum(c["removed"] for c in per.values())}
         _set_meta(conn, "last_sync", now)
@@ -1328,6 +1345,9 @@ def fetch_workday_details(conn, companies, limit, workers=None):
         for job_id, info, status, location in pool.map(one, todo):
             stats[status] = stats.get(status, 0) + 1
             if status == "skipped":
+                continue
+            if status == "gone":  # the posting's own endpoint says it no longer exists
+                remove_jobs(conn, [job_id], now)
                 continue
             if status != "ok":
                 conn.execute("UPDATE jobs SET desc_checked = ? WHERE id = ?", (now, job_id))
