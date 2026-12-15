@@ -1,0 +1,77 @@
+"""Growth features in the static build: curated job sitemap, private job URL list, RSS feeds,
+job-level spreadsheet lists, free tools, fact-first hub ledes, and the indexing scripts' inputs."""
+import csv
+import io
+import json
+import unittest
+import xml.etree.ElementTree as ET
+from unittest import mock
+
+import test_static
+from app import create_app
+import build_static  # noqa: E402  (test_static puts scripts/ on sys.path)
+import google_indexing  # noqa: E402
+import indexnow  # noqa: E402
+
+SITE = test_static.SITE
+
+
+class GrowthTest(unittest.TestCase):
+    setUpClass = classmethod(test_static.StaticBuildTest.setUpClass.__func__)
+    tearDownClass = classmethod(test_static.StaticBuildTest.tearDownClass.__func__)
+
+    def test_job_urls_list_every_indexable_job_and_is_not_uploaded(self):
+        lines = (self.dist / "job-urls.txt").read_text().splitlines()
+        sitemap = set(build_static.LOC_RE.findall((self.dist / "sitemap-jobs.xml").read_text()))
+        urls = {line.split("\t")[0] for line in lines}
+        self.assertEqual(len(urls), 8)                     # pages with a description (see test_static)
+        self.assertTrue(sitemap <= urls)
+        self.assertEqual((self.dist / ".assetsignore").read_text(), "job-urls.txt\n")
+        # both indexing scripts read the full list, not only the sitemap
+        self.assertEqual(set(google_indexing.job_pages(self.dist)), urls)
+        self.assertTrue(urls <= set(indexnow.pages(self.dist)))
+
+    def test_job_sitemap_is_capped_with_pay_first(self):
+        with mock.patch("app.SITEMAP_JOBS", 3):
+            xml = create_app().test_client().get("/sitemap-jobs.xml").get_data(as_text=True)
+        locs = build_static.LOC_RE.findall(xml)
+        self.assertEqual(len(locs), 3)
+        pages = [(self.dist / (loc[len(SITE) + 1:] + ".html")).read_text() for loc in locs]
+        with_pay = ["baseSalary" in p for p in pages]
+        self.assertEqual(with_pay, sorted(with_pay, reverse=True))   # pay-stated pages come first
+
+    def test_rss_feeds_parse_and_are_linked(self):
+        feeds = sorted((self.dist / "feeds").rglob("*.xml"))
+        self.assertTrue(feeds)
+        for f in feeds:
+            items = ET.parse(f).getroot().findall("./channel/item")
+            self.assertTrue(items, f)
+        company = (self.dist / "companies" / "fakeco.html").read_text()
+        self.assertIn(f'type="application/rss+xml" title="New jobs on this page" href="{SITE}/feeds/company/fakeco.xml"', company)
+        self.assertIn("Access-Control-Allow-Origin", (self.dist / "_headers").read_text().split("/feeds/*")[1])
+
+    def test_job_lists_for_spreadsheets(self):
+        rows = list(csv.DictReader(io.StringIO((self.dist / "data/v1/visa_sponsor_jobs.csv").read_text())))
+        self.assertTrue(rows)
+        self.assertTrue(all(r["visa"] == "yes" for r in rows))
+        self.assertTrue(all(r["url"].startswith(("http://", "https://")) for r in rows))
+        new = json.loads((self.dist / "data/v1/new_jobs_with_pay.json").read_text())
+        self.assertTrue(all(r["pay"] for r in new["rows"]))
+        self.assertIn("=IMPORTDATA(", (self.dist / "open-data.html").read_text())
+
+    def test_tools_pages(self):
+        for path in ("tools.html", "tools/salary-check.html", "tools/visa-sponsor-check.html"):
+            self.assertTrue((self.dist / path).exists(), path)
+        visa = (self.dist / "tools/visa-sponsor-check.html").read_text()
+        self.assertIn("FakeCo", visa)
+        self.assertIn('"@type": "WebApplication"', visa)
+        self.assertIn("/tools/salary-check", (self.dist / "sitemap-pages.xml").read_text())
+        self.assertIn('href="/tools"', (self.dist / "index.html").read_text())
+
+    def test_hub_ledes_open_with_the_answer(self):
+        company = (self.dist / "companies" / "fakeco.html").read_text()
+        self.assertRegex(company, r'<p class="lede"><strong>FakeCo</strong> has <strong>[\d,]+\+? open US roles</strong> as of 20')
+
+
+if __name__ == "__main__":
+    unittest.main()

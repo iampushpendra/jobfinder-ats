@@ -14,7 +14,7 @@
     {{ breadcrumbs([("US jobs", "/"), (role ~ " jobs", None)]) }}
 
     <h1>{{ role }} Jobs in the US</h1>
-    <p class="lede">Open <strong>{{ role }}</strong> roles in the United States at Fortune 500 and top tech companies. Every listing comes from the employer's own careers page, refreshed nightly.</p>
+    <p class="lede">There are <strong>{{ '{:,}'.format(total) }} open {{ role }} roles</strong> in the United States at Fortune 500 and top tech companies as of {{ as_of }}{% if facts and facts.pay %}; {{ facts.pay_pct }}% list pay, and the median published range is ${{ facts.pay.median_low_k }}K–${{ facts.pay.median_high_k }}K a year ({{ facts.pay.n | num }} postings){% endif %}. Every listing comes from the employer's own careers page, refreshed nightly.{% if rss %} <a href="{{ rss }}">RSS</a>{% endif %}</p>
 
     {% if jobs %}
     <section class="jobs-listing" aria-label="{{ role }} job openings">

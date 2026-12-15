@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% block title %}Salary &amp; Job Offer Checker: Is Your Offer Fair? (Live US Pay Data) | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}Check a US salary or job offer against pay ranges that Fortune 500 and top tech employers publish on their own postings, by role and metro. Free, updated nightly, {{ t.with_pay | num }} postings with pay.{% endblock %}
+{% block og_title %}Is your offer fair? Check it against published pay ranges{% endblock %}
+{% block og_description %}Free salary and offer checker built on pay ranges from live US job postings at top employers.{% endblock %}
+{% block extra_head %}<script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "WebApplication", "name": "Salary and job offer checker", "applicationCategory": "BusinessApplication", "operatingSystem": "Any", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "url": site_url ~ "/tools/salary-check", "description": "Compare a salary or job offer with pay ranges published on live US job postings, by role and metro."} | tojson }}</script>{% endblock %}
+{% block content %}
+<article class="content-page report">
+    {{ breadcrumbs([("US jobs", "/"), ("Tools", "/tools"), ("Salary checker", None)]) }}
+    <p class="report-kicker">Free tool · data as of <time datetime="{{ t.as_of }}">{{ t.as_of }}</time></p>
+    <h1>Salary and job offer checker</h1>
+    <p class="lede">Pick a role and a metro to see the pay ranges employers publish on their own US job postings; add an offer to see where it falls. Built from {{ t.with_pay | num }} live postings that state pay. Nothing you type leaves your browser.</p>
+
+    <section class="content-section">
+        <div class="embed-builder">
+            <p><label>Role<br><select id="role">{% for slug, name in roles %}<option value="{{ slug }}"{{ ' selected' if slug == 'software-engineer' }}>{{ name }}</option>{% endfor %}</select></label></p>
+            <p><label>Metro<br><select id="metro"></select></label></p>
+            <p><label>Your offer or salary, $K a year (optional)<br><input class="input" id="offer" type="number" min="10" max="2000" step="1" inputmode="numeric" placeholder="e.g. 145"></label></p>
+        </div>
+        <div id="result" aria-live="polite"></div>
+        <p class="muted">Pay is the midpoint of each posting's published range, a year (hourly x 2,080). The 25th-75th percentile band holds the middle half of postings. A metro needs at least 5 postings with pay to be listed. Postings state ranges, not final offers, and include every level from new grad to principal.</p>
+    </section>
+
+    <section class="content-section">
+        <h2>Published pay by role, United States</h2>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Role</th><th>Postings with pay</th><th>25th pct</th><th>Median</th><th>75th pct</th></tr></thead>
+            <tbody>{% for r in rows if r.metro == 'us' %}
+            <tr><td><a href="/reports/salaries/{{ r.role }}">{{ r.role_name }}</a></td><td>{{ r.n | num }}</td><td>${{ r.p25_k }}K</td><td>${{ r.median_k }}K</td><td>${{ r.p75_k }}K</td></tr>
+            {% endfor %}</tbody>
+        </table></div>
+        <p>By metro and level: <a href="/reports/salaries">Salary Ranges by Role and Metro</a>. Download: <a href="/data/v1/salaries.csv" download>salaries.csv</a>.</p>
+    </section>
+</article>
+<script>
+(function () {
+    var ROWS = {{ rows | tojson }};
+    var role = document.getElementById('role'), metro = document.getElementById('metro'),
+        offer = document.getElementById('offer'), out = document.getElementById('result');
+    function fillMetros() {
+        var keep = metro.value;
+        metro.innerHTML = '';
+        ROWS.filter(function (r) { return r.role === role.value; }).forEach(function (r) {
+            var o = document.createElement('option');
+            o.value = r.metro; o.textContent = r.metro_name + ' (' + r.n + ')';
+            metro.appendChild(o);
+        });
+        if ([].some.call(metro.options, function (o) { return o.value === keep; })) metro.value = keep;
+    }
+    function where(x, r) {
+        var pts = [[r.p25_k, 25], [r.median_k, 50], [r.p75_k, 75]];
+        if (x < r.p25_k) return 'below the 25th percentile: lower than three in four published ranges';
+        if (x > r.p75_k) return 'above the 75th percentile: higher than three in four published ranges';
+        for (var i = 0; i < 2; i++) {
+            var a = pts[i], b = pts[i + 1];
+            if (x <= b[0]) {
+                var p = b[0] === a[0] ? b[1] : a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1]);
+                return 'around the ' + Math.round(p) + 'th percentile of published ranges';
+            }
+        }
+    }
+    function pay(k) {  // the search's pay filter takes these steps only
+        var steps = [50, 75, 100, 125, 150, 200].filter(function (s) { return s <= k; });
+        return steps.length ? '&pay=' + steps.pop() : '';
+    }
+    function show() {
+        var r = ROWS.find(function (x) { return x.role === role.value && x.metro === metro.value; });
+        if (!r) { out.textContent = ''; return; }
+        var html = '<p><strong>' + r.role_name + ', ' + r.metro_name + '</strong>: middle half of published pay is <strong>$' + r.p25_k + 'K–$' + r.p75_k + 'K</strong>, median $' + r.median_k + 'K a year, from ' + r.n + ' postings.</p>';
+        var x = Number(offer.value);
+        if (x) html += '<p>An offer of <strong>$' + x + 'K</strong> is ' + where(x, r) + '.</p>';
+        html += '<p><a href="/?q=' + encodeURIComponent(r.role_name) + (r.metro !== 'us' ? '&loc=' + encodeURIComponent(r.metro_name) : '') + pay(r.median_k) + '">See open ' + r.role_name + ' jobs paying at least the median</a></p>';
+        out.innerHTML = html;
+    }
+    role.addEventListener('change', function () { fillMetros(); show(); });
+    metro.addEventListener('change', show);
+    offer.addEventListener('input', show);
+    fillMetros(); show();
+})();
+</script>
+{% endblock %}

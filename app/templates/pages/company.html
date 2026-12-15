@@ -14,7 +14,7 @@
     {{ breadcrumbs([("US jobs", "/"), (company.name, None)]) }}
 
     <h1>{{ company.name }} Jobs in the US</h1>
-    <p class="lede">Open US roles at <strong>{{ company.name }}</strong>, read from its {{ ats_name }} every night. Every link opens the official posting.</p>
+    <p class="lede"><strong>{{ company.name }}</strong> has <strong>{{ '{:,}'.format(total) }}{{ '+' if data and data.capped }} open US roles</strong> as of {{ as_of }}{% if data and data.jobs >= min_share %}: {{ data.pay_pct }}% list a pay range{% if data.pay %} (typically ${{ data.pay.median_low_k }}K–${{ data.pay.median_high_k }}K a year){% endif %} and {{ data.remote_pct }}% are remote{% endif %}{% if data and data.visa_yes %}; {{ data.visa_yes }} posting{{ 's' if data.visa_yes != 1 }} say {{ company.name }} sponsors work visas{% endif %}. Read from its {{ ats_name }} every night; every link opens the official posting. <a href="{{ rss }}">RSS</a></p>
 
     {% if jobs %}
     <section class="jobs-listing" aria-label="{{ company.name }} job openings">

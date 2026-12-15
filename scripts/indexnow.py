@@ -30,9 +30,14 @@ def key() -> str:
 
 
 def pages(dist: Path) -> dict:
+    """{url: lastmod}: every sitemap URL plus every job page in dist/job-urls.txt (the job sitemap
+    holds only the strongest job pages; IndexNow gets all of them)."""
     found = {}
     for f in sorted(dist.glob("sitemap-*.xml")):
         found.update({loc: lastmod or "" for loc, lastmod in URL_RE.findall(f.read_text())})
+    full = dist / "job-urls.txt"
+    if full.exists():
+        found.update(dict((line.split("\t") + [""])[:2] for line in full.read_text().splitlines() if line))
     return found
 
 

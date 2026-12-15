@@ -3,8 +3,8 @@
 Google allows the Indexing API for pages with JobPosting markup, which is what /jobs/<id> is.
 Run after a deploy: python3 scripts/google_indexing.py [--dist dist] [--limit 200] [--dry-run]
 
-- New job URLs (in dist/sitemap-jobs*.xml, never notified before) get URL_UPDATED, newest first.
-- Job URLs notified before that are no longer in the sitemap get URL_DELETED.
+- New job URLs (in dist/job-urls.txt, never notified before) get URL_UPDATED, newest first.
+- Job URLs notified before that are no longer built get URL_DELETED.
 - The default quota is 200 notifications a day per project, so --limit (env GOOGLE_INDEXING_DAILY)
   defaults to 200; updates go first, deletions use what is left. A 429 stops the run; the rest
   goes out the next night.
@@ -32,7 +32,11 @@ URL_RE = re.compile(r"<url><loc>([^<]+)</loc>(?:<lastmod>([^<]+)</lastmod>)?")
 
 
 def job_pages(dist: Path) -> dict:
-    """{url: lastmod} for every job detail page in the job sitemaps."""
+    """{url: lastmod} for every job detail page: dist/job-urls.txt (the build's full list; the
+    sitemap holds only the strongest SITEMAP_JOBS), or the job sitemaps from older builds."""
+    full = dist / "job-urls.txt"
+    if full.exists():
+        return dict((line.split("\t") + [""])[:2] for line in full.read_text().splitlines() if line)
     found = {}
     for f in sorted(dist.glob("sitemap-jobs*.xml")):
         found.update({loc: lastmod or "" for loc, lastmod in URL_RE.findall(f.read_text())})

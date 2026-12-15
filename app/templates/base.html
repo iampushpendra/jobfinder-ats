@@ -62,6 +62,7 @@
     <meta property="article:modified_time" content="{{ article.updated }}">
     {% endif %}
     <link rel="alternate" type="application/rss+xml" title="Hiring data posts" href="{{ site_url }}/feed.xml">
+    {% if rss %}<link rel="alternate" type="application/rss+xml" title="New jobs on this page" href="{{ site_url }}{{ rss }}">{% endif %}
     {% block extra_head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
@@ -96,6 +97,7 @@
                 <a href="/blog">Blog</a>
                 <a href="/reports">Hiring reports</a>
                 <a href="/open-data">Open data &amp; API</a>
+                <a href="/tools">Free tools</a>
                 <a href="/agents">For AI agents (MCP)</a>
                 <a href="/embed-jobs">Embed jobs</a>
                 <a href="/feed.xml">RSS</a>

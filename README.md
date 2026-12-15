@@ -1,6 +1,6 @@
 # jobfinder-ats
 
-Current version: **5.2.0** (2026-12-15), see [CHANGELOG.md](CHANGELOG.md).
+Current version: **5.3.0** (2026-12-15), see [CHANGELOG.md](CHANGELOG.md).
 
 US job board for Fortune 500 and top tech companies, published as a **static site on Cloudflare Pages**
 (project `fortune500-jobs`, https://fortune500-jobs.loan-book.workers.dev). This Mac rebuilds and deploys it every

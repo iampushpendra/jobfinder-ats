@@ -29,6 +29,18 @@
         <p>Pay figures are in thousands of US dollars a year (<code>_k</code>), midpoints of published ranges; hourly pay x 2,080. <code>capped</code> = we read the per-company maximum of {{ t.max_jobs_per_company }} postings, so the count is a lower bound. <code>history</code> holds one row per date, dimension (total, company, metro, team) and key, starting the first night tracking ran.</p>
     </section>
 
+    <section class="content-section" id="spreadsheets">
+        <h2>Job lists for spreadsheets</h2>
+        <p>Job-level lists, one row per posting (title, company, location, pay, posting date, link), newest first, up to {{ job_list_max | num }} rows, rebuilt every night. To keep a Google Sheet that refreshes itself, paste the formula into cell A1.</p>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>List</th><th>What's in it</th><th>Download</th><th>Google Sheets formula</th></tr></thead>
+            <tbody>{% for name, title, desc in job_lists %}
+            <tr><td>{{ title }}</td><td>{{ desc }}</td><td><a href="/data/v1/{{ name }}.csv" download>CSV</a> · <a href="/data/v1/{{ name }}.json">JSON</a></td><td><code>=IMPORTDATA("{{ site_url }}/data/v1/{{ name }}.csv")</code></td></tr>
+            {% endfor %}</tbody>
+        </table></div>
+        <p>Also: an RSS feed for every company, role and location page (<code>/feeds/company/&lt;key&gt;.xml</code>, <code>/feeds/role/&lt;slug&gt;.xml</code>, <code>/feeds/location/&lt;slug&gt;.xml</code>), and free <a href="/tools">salary and visa sponsor checkers</a>.</p>
+    </section>
+
     <section class="content-section">
         <h2>JSON API</h2>
         <p>Static JSON files on a CDN: no key, no rate limit beyond fair use, CORS enabled (<code>Access-Control-Allow-Origin: *</code>). Everything refreshes once a night, so cache for a few hours.</p>

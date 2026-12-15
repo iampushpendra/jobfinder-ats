@@ -66,7 +66,12 @@ HEADERS = """/data/v1/*
   Access-Control-Allow-Origin: *
 /agent/*
   Access-Control-Allow-Origin: *
+/feeds/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=3600
 """
+# Built for scripts/indexnow.py and scripts/google_indexing.py, never uploaded (.assetsignore).
+PRIVATE_FILES = ["job-urls.txt"]
 LINK_RE = re.compile(r'(?:href|src)="([^"]+)"')
 # Served by the Worker (worker/agent.js), not by a file in the build.
 WORKER_ROUTE = re.compile(r"^/(?:mcp|api/.*|\.well-known/mcp.*|.*\.md)$")
@@ -104,9 +109,10 @@ def build(out, today=None):
     job_paths = list(jobdata.detail_index()["paths"].values())
     static_files = [f for f in (ROOT / "static").iterdir() if not f.name.startswith(".")]
     extras = extra_files()   # open data, widget feeds, badges, charts
-    # pages + 404 + robots + 4 sitemaps + feed + shards + static + extras (open data, agent files) + _redirects + _headers
+    # pages + 404 + robots + 4 sitemaps + feed + shards + static + extras (open data, agent files, feeds)
+    # + _redirects + _headers + .assetsignore + private files
     planned = (len(paths) + len(job_paths) + 1 + 1 + 4 + 1 + len(shards) + len(dev_shards) + len(static_files) + len(extras)
-               + 2)
+               + 3 + len(PRIVATE_FILES))
     if planned > MAX_FILES:
         raise SystemExit(f"build: {planned} files planned ({len(job_paths)} job pages), over the {MAX_FILES} "
                          f"limit (Cloudflare allows {PAGES_MAX_FILES}); lower JOB_PAGE_CAP")
@@ -122,6 +128,9 @@ def build(out, today=None):
     for path, rel in extras:
         write(tmp, rel, get(path))
     write(tmp, "_headers", HEADERS)
+    for name in PRIVATE_FILES:
+        write(tmp, name, get(f"/{name}"))
+    write(tmp, ".assetsignore", "".join(n + "\n" for n in PRIVATE_FILES))
 
     if [len(s["j"]) for s in shards] != manifest["shards"] or \
             [len(s["j"]) for s in dev_shards] != manifest["devShards"]:

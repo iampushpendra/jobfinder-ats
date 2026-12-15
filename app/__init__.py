@@ -34,6 +34,14 @@ def asset_version(name):
 
 WEEKLY_THIN_JOBS = 10     # weekly digests with fewer jobs are noindex and left out of the sitemap
 COMPANY_THIN_JOBS = 3     # company pages with fewer jobs: same
+# Job pages in sitemap-jobs.xml: a new domain that lists every job page at once gets most of them
+# left "crawled, not indexed", so the sitemap carries the strongest ones (pay stated, newest first).
+# Every job page is still built and still goes to IndexNow and the Indexing API (job-urls.txt).
+SITEMAP_JOBS = 2000
+TOOLS = [("salary-check", "Salary and offer checker",
+          "Type a role, metro and an offer: see how it compares with pay ranges that employers publish."),
+         ("visa-sponsor-check", "Visa sponsor checker",
+          "Does a company say it sponsors work visas? Check its current US postings.")]
 
 
 def workers_dev_url():
@@ -164,6 +172,7 @@ def site_paths(today=None):
     paths += [("/reports", None)] + [(f"/reports/{r['slug']}", None) for r in reports.REPORTS]
     paths += [(f"/reports/salaries/{slug}", None) for slug in salary_role_pages()]
     paths += [("/open-data", None), ("/embed-jobs", None), ("/embed", None)]
+    paths += [("/tools", None)] + [(f"/tools/{slug}", None) for slug, _, _ in TOOLS]
     paths += [(p, None) for p in dev_paths()]
     return paths
 
@@ -204,6 +213,7 @@ def extra_files():
     out += [(f"/badges/{key}.svg", f"badges/{key}.svg") for key in live_company_keys()]
     out += [(f"/charts/{name}.svg", f"charts/{name}.svg") for name in reports.all_charts()]
     out += [(path, rel) for path, rel, _, _ in agents.files(site_url())]
+    out += [(f"/feeds/{kind}/{slug}.xml", f"feeds/{kind}/{slug}.xml") for kind, slug in reports.widget_targets()]
     return out
 
 
@@ -261,7 +271,7 @@ def create_app(test_config=None):
         d = reports.dev_summary()
         places = [LOCATION_SLUGS[slug][0] for slug in pages][:60]
         keys = jobdata.company_keys()
-        company_links = [(keys[c], c) for c in jobdata.top_companies(counts=s, limit=16) if c in keys]
+        company_links = [(keys[c], c) for c in jobdata.top_companies(counts=s, limit=48) if c in keys]
         return render_template("index.html", stats=s, feed=feed, levels=jobdata.LEVELS, modes=jobdata.MODES,
                                windows=jobdata.POSTED_WINDOWS, pay_steps=jobdata.PAY_STEPS, places=places,
                                place_links=[(slug, LOCATION_SLUGS[slug][0]) for slug in pages[:16]],
@@ -365,6 +375,7 @@ def create_app(test_config=None):
                                jobs=jobs, cards=with_views(jobs), total=total,
                                ats_name=ATS_NAMES.get(cfg["ats"], "careers site"),
                                data=data, as_of=s["totals"]["as_of"], min_share=reports.MIN_COMPANY_JOBS,
+                               rss=f"/feeds/company/{company_key}.xml",
                                website=companies_meta.website(company_key),
                                noindex=total < COMPANY_THIN_JOBS,
                                stats=stats())
@@ -376,7 +387,10 @@ def create_app(test_config=None):
             abort(404)
         terms = ROLE_TERMS.get(role_slug, [role_title])
         jobs = sourcer.search_jobs(function=terms, limit=PAGE_LIST_LIMIT)
+        s = reports.summary()
         return render_template("pages/role.html",
+                               facts=next((r for r in s["roles"] if r["role"] == role_slug), None),
+                               as_of=s["totals"]["as_of"], rss=f"/feeds/role/{role_slug}.xml" if jobs else None,
                                role=role_title,
                                role_slug=role_slug,
                                jobs=jobs, cards=with_views(jobs),
@@ -397,7 +411,11 @@ def create_app(test_config=None):
         kind = "remote" if tag == "remote" else "state" if len(tag) == 2 else "metro"
         others = [(s, LOCATION_SLUGS[s][0]) for s in pages if s != loc_slug and
                   (len(LOCATION_SLUGS[s][1]) == 2) == (kind == "state")][:12]
+        s = reports.summary()
+        facts = (next((m for m in s["metros"] if m["metro"] == tag), None) if kind == "metro" else
+                 next((x for x in s["states"] if x["state"] == tag.upper()), None) if kind == "state" else None)
         return render_template("pages/location.html",
+                               facts=facts, as_of=s["totals"]["as_of"], rss=f"/feeds/location/{loc_slug}.xml",
                                location=location, loc_slug=loc_slug, kind=kind,
                                jobs=jobs, cards=with_views(jobs), total=total, others=others,
                                stats=stats())
@@ -611,8 +629,38 @@ def create_app(test_config=None):
                                  "remote share", "pay quartiles"])
         sample = next((c for c in s["companies"] if c["key"]), None)
         return render_template("pages/open_data.html", s=s, t=s["totals"], datasets=reports.DATASETS, ld=ld,
+                               job_lists=reports.JOB_LISTS, job_list_max=reports.JOB_LIST_MAX,
                                sample=sample, license_name=reports.LICENSE_NAME, license_url=reports.LICENSE_URL,
                                stats=stats())
+
+    @app.route("/tools")
+    def tools_index():
+        return render_template("tools/index.html", tools=TOOLS, t=reports.summary()["totals"], stats=stats())
+
+    @app.route("/tools/salary-check")
+    def salary_check():
+        s = reports.summary()
+        rows = reports.salary_rows(s)
+        roles = sorted({(r["role"], r["role_name"]) for r in rows}, key=lambda x: x[1])
+        return render_template("tools/salary_check.html", rows=rows, roles=roles, t=s["totals"], stats=stats())
+
+    @app.route("/tools/visa-sponsor-check")
+    def visa_check():
+        s = reports.summary()
+        live = set(live_company_keys())
+        companies = [{"name": c["company"], "key": c["key"] if c["key"] in live else None, "jobs": c["jobs"],
+                      "yes": c["visa_yes"], "no": c["visa_no"], "f500": c["fortune500"]} for c in s["companies"]]
+        companies.sort(key=lambda c: c["name"].lower())
+        sponsors = sorted((c for c in companies if c["yes"]), key=lambda c: (-c["yes"], c["name"]))
+        return render_template("tools/visa_check.html", companies=companies, sponsors=sponsors[:25],
+                               n_sponsors=len(sponsors), t=s["totals"], stats=stats())
+
+    @app.route("/feeds/<kind>/<slug>.xml")
+    def job_feed(kind, slug):
+        xml = reports.rss_feed(kind, slug, site_url())
+        if not xml:
+            abort(404)
+        return Response(xml, mimetype="application/rss+xml")
 
     @app.route("/embed-jobs")
     def embed_jobs():
@@ -688,7 +736,7 @@ def create_app(test_config=None):
         xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
         xml += '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         for name, entries in (("sitemap-blog.xml", blog), ("sitemap-pages.xml", pages),
-                              ("sitemap-jobs.xml", job_entries())):
+                              ("sitemap-jobs.xml", sitemap_job_entries())):
             dates = [d for _, d in entries if d]
             xml += f"  <sitemap><loc>{base}/{name}</loc>" + (f"<lastmod>{max(dates)}</lastmod>" if dates else "") + "</sitemap>\n"
         return Response(xml + "</sitemapindex>\n", mimetype="application/xml")
@@ -720,9 +768,24 @@ def create_app(test_config=None):
         return [(index["paths"][j["id"]], (j.get("posted") or j.get("first_seen") or "")[:10] or None)
                 for j in index["jobs"] if j.get("has_desc")]  # pages without a description are noindex
 
+    def sitemap_job_entries():
+        """The SITEMAP_JOBS strongest job pages: pay stated first, newest first within each group."""
+        index = jobdata.detail_index()
+        dated = dict(job_entries())
+        ranked = sorted((j for j in index["jobs"] if index["paths"][j["id"]] in dated),
+                        key=lambda j: not reports.annual_range(j))  # stable: keeps newest first
+        return [(index["paths"][j["id"]], dated[index["paths"][j["id"]]]) for j in ranked[:SITEMAP_JOBS]]
+
     @app.route("/sitemap-jobs.xml")
     def sitemap_jobs():
-        return _urlset(job_entries())
+        return _urlset(sitemap_job_entries())
+
+    @app.route("/job-urls.txt")
+    def job_urls():
+        """Every indexable job page, `url<TAB>lastmod` per line: for IndexNow and the Indexing API,
+        not served (the build lists it in .assetsignore)."""
+        base = site_url()
+        return Response("".join(f"{base}{p}\t{d or ''}\n" for p, d in job_entries()), mimetype="text/plain")
 
     @app.route("/sitemap-blog.xml")
     def sitemap_blog():

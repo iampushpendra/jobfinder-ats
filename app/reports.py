@@ -502,8 +502,8 @@ def open_data_files(s, base_url):
 
 # ── Widget feeds ────────────────────────────────────────────────────
 
-def widget_feed(kind, slug, base_url, now=None):
-    """Latest WIDGET_JOBS jobs for a company / role / location, or None if there is no such page."""
+def widget_feed(kind, slug, base_url, now=None, limit=WIDGET_JOBS):
+    """Latest `limit` jobs for a company / role / location, or None if there is no such page."""
     if kind == "company":
         cfg = sourcer.COMPANIES.get(slug)
         if not cfg:
@@ -528,7 +528,7 @@ def widget_feed(kind, slug, base_url, now=None):
         return None
     paths = jobdata.detail_index()["paths"]
     jobs = []
-    for j in sourcer.search_jobs(limit=WIDGET_JOBS, **crit):
+    for j in sourcer.search_jobs(limit=limit, **crit):
         ts = jobdata.to_ts(j.get("posted")) or jobdata.to_ts(j.get("first_seen"))
         jobs.append({"title": j["title"], "company": j["company"], "location": j["location"],
                      "pay": jobdata.pay_text(j) or None,
@@ -536,6 +536,31 @@ def widget_feed(kind, slug, base_url, now=None):
                      "url": base_url + (paths.get(j["id"]) or page)})
     return {"title": title, "total": total, "url": base_url + page, "jobs": jobs,
             "source": SITE_NAME, "source_url": base_url + "/", "license": LICENSE_NAME}
+
+
+RSS_JOBS = 30             # items in a company / role / location RSS feed
+
+
+def rss_feed(kind, slug, base_url):
+    """RSS 2.0 of the newest RSS_JOBS jobs for a widget target, or None."""
+    from email.utils import format_datetime
+    feed = widget_feed(kind, slug, base_url, limit=RSS_JOBS)
+    if not feed:
+        return None
+    items = []
+    for j in feed["jobs"]:
+        when = (f"<pubDate>{format_datetime(datetime.fromisoformat(j['date']).replace(tzinfo=timezone.utc))}</pubDate>"
+                if j["date"] else "")
+        about = " · ".join(x for x in (j["company"], j["location"], j["pay"]) if x)
+        items.append(f"<item><title>{escape(j['title'])} at {escape(j['company'])}</title><link>{escape(j['url'])}</link>"
+                     f"<guid isPermaLink=\"true\">{escape(j['url'])}</guid>{when}"
+                     f"<description>{escape(about)}</description></item>")
+    self_url = f"{base_url}/feeds/{kind}/{slug}.xml"
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>'
+            f"<title>{escape(feed['title'])}: {SITE_NAME}</title><link>{escape(feed['url'])}</link>"
+            f'<atom:link href="{self_url}" rel="self" type="application/rss+xml"/>'
+            f"<description>New openings, read nightly from the employers' own careers pages. {feed['total']:,} open now.</description>"
+            "<language>en-us</language><ttl>720</ttl>" + "".join(items) + "</channel></rss>\n")
 
 
 def widget_targets():
@@ -947,10 +972,67 @@ DATASETS += [
 ]
 
 
+JOB_LIST_FIELDS = ["title", "company", "fortune500", "location", "pay", "pay_min_k", "pay_max_k", "posted", "visa", "url"]
+JOB_LISTS = [  # (file stem, title, description)
+    ("new_jobs_with_pay", "New jobs with pay (last 7 days)",
+     "One row per posting dated in the last 7 days that states a pay range, newest first. Spreadsheet-friendly."),
+    ("visa_sponsor_jobs", "Jobs that say they sponsor visas",
+     "One row per current posting whose description says the employer sponsors work visas, newest first."),
+]
+JOB_LIST_MAX = 5000
+
+
+def _job_row(j, paths, base_url):
+    rng = annual_range(j)
+    return {"title": j["title"], "company": j["company"], "fortune500": int(bool(j["fortune500"])),
+            "location": j["location"], "pay": jobdata.pay_text(j) or "",
+            "pay_min_k": round(rng[0] / 1000) if rng else "", "pay_max_k": round(rng[1] / 1000) if rng else "",
+            "posted": (j.get("posted") or j.get("first_seen") or "")[:10], "visa": j.get("visa") or "",
+            "url": base_url + paths[j["id"]] if j["id"] in paths else j["url"]}
+
+
+def job_lists(base_url, as_of, jobs=None, paths=None):
+    """{stem: rows} for the job-level lists (newest first, at most JOB_LIST_MAX rows each)."""
+    jobs = sourcer.search_jobs() if jobs is None else jobs
+    paths = jobdata.detail_index()["paths"] if paths is None else paths
+    week_ago = (date.fromisoformat(as_of) - timedelta(days=7)).isoformat()
+    new_pay = [j for j in jobs if annual_range(j) and (j.get("date_kind") or "posted") == "posted"
+               and (j.get("posted") or "")[:10] > week_ago]
+    visa = [j for j in jobs if j.get("visa") == "yes"]
+    return {"new_jobs_with_pay": [_job_row(j, paths, base_url) for j in new_pay[:JOB_LIST_MAX]],
+            "visa_sponsor_jobs": [_job_row(j, paths, base_url) for j in visa[:JOB_LIST_MAX]]}
+
+
+_LIST_CACHE = {}
+
+
+def job_list_files(base_url, as_of):
+    """CSV + JSON per job list, cached per database state (the build asks once per file)."""
+    path = sourcer.db_path()
+    stamp = (path, jobdata._db_stamp(path), base_url, as_of)
+    if stamp not in _LIST_CACHE:
+        _LIST_CACHE.clear()
+        _LIST_CACHE[stamp] = _job_list_files(base_url, as_of)
+    return _LIST_CACHE[stamp]
+
+
+def _job_list_files(base_url, as_of):
+    meta = {"source": SITE_NAME, "source_url": base_url + "/", "documentation": base_url + "/open-data",
+            "license": LICENSE_NAME, "license_url": LICENSE_URL,
+            "attribution": f'Data: {SITE_NAME} ({base_url}/open-data), {LICENSE_NAME}. Please link back.', "as_of": as_of}
+    files = {}
+    for name, rows in job_lists(base_url, as_of).items():
+        files[f"/data/v1/{name}.csv"] = ("text/csv", _csv(rows, JOB_LIST_FIELDS))
+        files[f"/data/v1/{name}.json"] = ("application/json", json.dumps(
+            dict(meta, fields=JOB_LIST_FIELDS, rows=rows), ensure_ascii=False, separators=(",", ":")))
+    return files
+
+
 def all_open_data_files(base_url):
     s = summary()
     files = open_data_files(s, base_url)
     files.update(dev_open_data_files(dev_summary(), base_url, s["totals"]["as_of"]))
+    files.update(job_list_files(base_url, s["totals"]["as_of"]))
     return files
 
 

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% block title %}Free Job Search Tools: Salary Checker, Visa Sponsor Checker | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}Free tools built on {{ t.jobs | num }} live US job postings: check a salary or job offer against published pay ranges, and see which companies say they sponsor work visas.{% endblock %}
+{% block og_title %}Free job search tools from live US postings{% endblock %}
+{% block og_description %}Salary and offer checker, visa sponsor checker. Free, no sign-up, updated nightly.{% endblock %}
+{% block content %}
+<article class="content-page">
+    {{ breadcrumbs([("US jobs", "/"), ("Tools", None)]) }}
+    <h1>Free job search tools</h1>
+    <p class="lede">Small, free tools built on the {{ t.jobs | num }} US job postings this board reads every night from employers' own careers pages. No sign-up, nothing to install, and nothing you type leaves your browser. Data as of {{ t.as_of }}.</p>
+    <section class="content-section">
+        <div class="link-group">
+        {% for slug, name, desc in tools %}
+            <p><a href="/tools/{{ slug }}"><strong>{{ name }}</strong></a>: {{ desc }}</p>
+        {% endfor %}
+            <p><a href="/open-data"><strong>Open data and spreadsheets</strong></a>: every number as CSV or JSON, including new jobs with pay and jobs that sponsor visas, ready for Google Sheets.</p>
+            <p><a href="/agents"><strong>For AI assistants (MCP)</strong></a>: search these jobs from Claude, ChatGPT or Cursor.</p>
+        </div>
+    </section>
+</article>
+{% endblock %}

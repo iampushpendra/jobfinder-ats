@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% block title %}Visa Sponsor Checker: Does This Company Sponsor H-1B? (Live Postings) | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}Check whether a Fortune 500 or top tech company says it sponsors work visas (H-1B and others) in its current US job postings. {{ n_sponsors }} companies say yes in {{ t.visa_yes | num }} live postings. Free, updated nightly.{% endblock %}
+{% block og_title %}Does this company sponsor visas? Check its live postings{% endblock %}
+{% block og_description %}Free visa sponsor checker: what {{ companies | length }} employers say about visa sponsorship in their current US job postings.{% endblock %}
+{% block extra_head %}<script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "WebApplication", "name": "Visa sponsor checker", "applicationCategory": "BusinessApplication", "operatingSystem": "Any", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "url": site_url ~ "/tools/visa-sponsor-check", "description": "Check whether a company's current US job postings say it sponsors work visas."} | tojson }}</script>{% endblock %}
+{% block content %}
+<article class="content-page report">
+    {{ breadcrumbs([("US jobs", "/"), ("Tools", "/tools"), ("Visa sponsor checker", None)]) }}
+    <p class="report-kicker">Free tool · data as of <time datetime="{{ t.as_of }}">{{ t.as_of }}</time></p>
+    <h1>Visa sponsor checker</h1>
+    <p class="lede">As of {{ t.as_of }}, <strong>{{ n_sponsors }} of {{ companies | length }} companies</strong> say in at least one current US posting that they sponsor work visas ({{ t.visa_yes | num }} postings say yes, {{ t.visa_no | num }} say no). Type a company to see what its own postings say.</p>
+
+    <section class="content-section">
+        <div class="embed-builder">
+            <p><label>Company<br><input class="input" id="co" list="co-list" autocomplete="off" placeholder="e.g. Amazon"></label></p>
+            <datalist id="co-list">{% for c in companies %}<option value="{{ c.name }}">{% endfor %}</datalist>
+        </div>
+        <div id="result" aria-live="polite"></div>
+        <p class="muted">We read each posting's description for statements such as "we sponsor H-1B" or "we are unable to sponsor". Most postings say nothing either way; that is not a no. A posting that sponsors may still require it only for some roles, so always confirm with the recruiter. Not legal advice.</p>
+    </section>
+
+    <section class="content-section">
+        <h2>Companies whose postings most often say they sponsor</h2>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Company</th><th>Say they sponsor</th><th>Say they don't</th><th>Open US postings</th></tr></thead>
+            <tbody>{% for c in sponsors %}
+            <tr><td>{% if c.key %}<a href="/companies/{{ c.key }}">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</td><td>{{ c.yes | num }}</td><td>{{ c.no | num }}</td><td>{{ c.jobs | num }}</td></tr>
+            {% endfor %}</tbody>
+        </table></div>
+        <p>All companies: <a href="/reports/visa-sponsorship">Visa Sponsorship Tracker</a>. Every posting that says it sponsors, as a spreadsheet: <a href="/data/v1/visa_sponsor_jobs.csv" download>visa_sponsor_jobs.csv</a>. Search them: <a href="/?visa=1">jobs that sponsor visas</a>.</p>
+    </section>
+</article>
+<script>
+(function () {
+    var CO = {{ companies | tojson }};
+    var input = document.getElementById('co'), out = document.getElementById('result');
+    function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
+    function show() {
+        var q = input.value.trim().toLowerCase();
+        if (!q) { out.innerHTML = ''; return; }
+        var c = CO.find(function (x) { return x.name.toLowerCase() === q; })
+             || CO.find(function (x) { return x.name.toLowerCase().indexOf(q) === 0; });
+        if (!c) { out.innerHTML = '<p>No company by that name on this board. We track ' + CO.length + ' Fortune 500 and top tech employers.</p>'; return; }
+        var verdict = c.yes && !c.no ? 'Its postings say it <strong>sponsors</strong> work visas.'
+            : c.yes ? 'It depends on the role: some postings say it sponsors, some say it doesn\'t.'
+            : c.no ? 'Its postings that mention it say it <strong>does not sponsor</strong>.'
+            : 'None of its current postings mention visa sponsorship either way.';
+        var link = c.key ? '<a href="' + ['', 'companies', c.key].join('/') + '">' + esc(c.name) + ' jobs</a> · ' : '';
+        out.innerHTML = '<p><strong>' + esc(c.name) + '</strong>: ' + verdict + ' ' + c.yes + ' of ' + c.jobs + ' open US postings say yes, ' + c.no + ' say no.</p>'
+            + '<p>' + link + (c.yes ? '<a href="/?co=' + encodeURIComponent(c.name) + '&visa=1">' + esc(c.name) + ' jobs that say they sponsor</a>' : '') + '</p>';
+    }
+    input.addEventListener('input', show);
+})();
+</script>
+{% endblock %}

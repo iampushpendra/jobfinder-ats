@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.3.0 (2026-12-15)
+### Indexing
+- **`sitemap-jobs.xml` lists the 2,000 strongest job pages** (pay stated first, newest first) instead
+  of all 15,000: a new domain that lists every templated page at once gets most of them left
+  "crawled, not indexed". Every job page is still built.
+- **`job-urls.txt`**: the full list of indexable job pages, written by the build and kept off the
+  site (`.assetsignore`). IndexNow and the Google Indexing API read it, so they still cover every job
+  and the Indexing API does not send URL_DELETED for jobs that merely left the sitemap.
+- **Company, role and location pages open with the answer**: open roles, share with pay, median
+  published range, remote share, visa statements, biggest hirers, with the data date.
+- The home page links the top 48 companies (was 16).
+### Tools and data
+- **Free tools** at `/tools`: a salary and offer checker (role + metro + offer → percentile of
+  published pay) and a visa sponsor checker (what a company's live postings say), both client-side.
+- **Spreadsheet job lists**: `/data/v1/new_jobs_with_pay.csv` (postings from the last 7 days that
+  state pay) and `/data/v1/visa_sponsor_jobs.csv`, with JSON twins and `=IMPORTDATA` formulas on
+  `/open-data`.
+- **RSS for every company, role and location page** (`/feeds/<kind>/<slug>.xml`, 30 newest jobs),
+  linked from the page and its `<head>`.
+### Distribution
+- `scripts/github_list.py`: README job list of new grad, entry-level and intern roles for a public
+  GitHub repo; the nightly job refreshes and pushes it when `JOBLIST_REPO` names a clone.
+- `scripts/dataset_bundle.py`: the open data as a Kaggle / Hugging Face dataset (CSVs, metadata, card).
+- `marketing/launch-drafts.md`: drafts for Show HN, Reddit, LinkedIn, Substack, journalists, PH.
+
 ## 5.2.0 (2026-12-15)
 ### Agents
 - **MCP server at `/mcp`.** Stateless Streamable HTTP, no auth, five read-only tools: `search_jobs`

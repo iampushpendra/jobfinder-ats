@@ -119,5 +119,8 @@ echo "--- IndexNow"
 $PY scripts/indexnow.py || echo "warning: IndexNow submit failed; next night retries"
 echo "--- Google Indexing API"
 $PY scripts/google_indexing.py || echo "warning: Google Indexing API submit failed; next night retries"
+if [ -n "${JOBLIST_REPO:-}" ]; then   # optional: a clone of the public GitHub job-list repo
+    $PY scripts/github_list.py --out "$JOBLIST_REPO" --push || echo "warning: GitHub job list update failed"
+fi
 $PY scripts/pipeline.py finish --result ok --deployed
 echo "=== done $(date '+%H:%M:%S'): $total jobs deployed to $PROJECT ==="

@@ -17,7 +17,7 @@
     {{ breadcrumbs([("US jobs", "/"), (location, None)]) }}
 
     <h1>{{ heading }}</h1>
-    <p class="lede">Open roles {{ where }} at Fortune 500 and top tech companies. Every listing comes from the employer's own careers page and links straight to it. Pay ranges and visa sponsorship are shown when the employer states them.</p>
+    <p class="lede">There are <strong>{{ '{:,}'.format(total) }} open roles {{ where }}</strong> at Fortune 500 and top tech companies as of {{ as_of }}{% if facts %}; {{ facts.pay_pct }}% list a pay range{% if facts.pay %}, with a median published range of ${{ facts.pay.median_low_k }}K–${{ facts.pay.median_high_k }}K a year{% endif %}{% if facts.top_companies %}. Biggest hirers: {{ facts.top_companies | join(', ') }}{% endif %}{% endif %}. Every listing comes from the employer's own careers page and links straight to it. <a href="{{ rss }}">RSS</a></p>
 
     <section class="jobs-listing" aria-label="Job openings {{ where }}">
         <p class="results-count">{{ '{:,}'.format(total) }} open role{{ 's' if total > 1 else '' }}{% if total > jobs | length %} · showing the {{ jobs | length }} newest · <a href="/?loc={{ location | urlencode }}">search all of them</a>{% endif %}</p>
