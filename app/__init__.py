@@ -14,7 +14,7 @@ from functools import lru_cache
 
 from flask import Flask, abort, jsonify, render_template, request, Response
 
-from . import blog, companies_meta, jobdata, reports, sourcer, tech
+from . import agents, blog, companies_meta, jobdata, reports, sourcer, tech
 from .jobdata import LOCATION_SLUGS, ROLE_SLUGS, ROLE_TERMS
 
 POSTS_PER_PAGE = 20
@@ -153,7 +153,7 @@ def live_company_keys():
 def site_paths(today=None):
     """Every page of the site with its lastmod (or None). The sitemap and the static build use this."""
     posts = all_posts()
-    paths = [("/", None), ("/about", None), ("/sourcer", None),
+    paths = [("/", None), ("/about", None), ("/agents", None), ("/sourcer", None),
              ("/blog", posts[0]["updated"] if posts else None)]
     paths += [(f"/blog/page/{n}", None) for n in range(2, blog_pages(posts) + 1)]
     paths += [(f"/blog/{p['slug']}", p["updated"]) for p in posts]
@@ -203,6 +203,7 @@ def extra_files():
             for kind, slug in reports.widget_targets()]
     out += [(f"/badges/{key}.svg", f"badges/{key}.svg") for key in live_company_keys()]
     out += [(f"/charts/{name}.svg", f"charts/{name}.svg") for name in reports.all_charts()]
+    out += [(path, rel) for path, rel, _, _ in agents.files(site_url())]
     return out
 
 
@@ -304,6 +305,23 @@ def create_app(test_config=None):
     @app.route("/about")
     def about():
         return render_template("pages/about.html", stats=stats())
+
+    @app.route("/agents")
+    def agents_page():
+        base = site_url()
+        return render_template("pages/agents.html", stats=stats(), tools=agents.TOOLS_SUMMARY,
+                               mcp_url=base + "/mcp", search_params=agents.SEARCH_PARAMS)
+
+    @app.route("/llms.txt")
+    @app.route("/llms-full.txt")
+    @app.route("/openapi.json")
+    @app.route("/agent/feed.json")
+    @app.route("/agent/server-card.json")
+    def agent_file():
+        for path, _, mimetype, make in agents.files(site_url()):
+            if path == request.path:
+                return Response(make(), mimetype=mimetype)
+        abort(404)
 
     @app.route("/sourcer")
     def sourcer_dashboard():
@@ -639,7 +657,8 @@ def create_app(test_config=None):
 
     @app.route("/robots.txt")
     def robots():
-        return Response(f"User-agent: *\nAllow: /\nSitemap: {site_url()}/sitemap.xml\n",
+        return Response(f"User-agent: *\nAllow: /\n\n# AI agents: {site_url()}/llms.txt (MCP server at {site_url()}/mcp)\n"
+                        f"Sitemap: {site_url()}/sitemap.xml\n",
                         mimetype="text/plain")
 
     def _urlset(entries):

@@ -56,8 +56,20 @@ HEADERS = """/data/v1/*
   Cache-Control: public, max-age=3600
 /embed
   Content-Security-Policy: frame-ancestors *
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+/llms-full.txt
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+/openapi.json
+  Access-Control-Allow-Origin: *
+/agent/*
+  Access-Control-Allow-Origin: *
 """
 LINK_RE = re.compile(r'(?:href|src)="([^"]+)"')
+# Served by the Worker (worker/agent.js), not by a file in the build.
+WORKER_ROUTE = re.compile(r"^/(?:mcp|api/.*|\.well-known/mcp.*|.*\.md)$")
 LOC_RE = re.compile(r"<loc>([^<]+)</loc>")
 
 
@@ -92,7 +104,7 @@ def build(out, today=None):
     job_paths = list(jobdata.detail_index()["paths"].values())
     static_files = [f for f in (ROOT / "static").iterdir() if not f.name.startswith(".")]
     extras = extra_files()   # open data, widget feeds, badges, charts
-    # pages + 404 + robots + 4 sitemaps + feed + shards + static + extras + _redirects + _headers
+    # pages + 404 + robots + 4 sitemaps + feed + shards + static + extras (open data, agent files) + _redirects + _headers
     planned = (len(paths) + len(job_paths) + 1 + 1 + 4 + 1 + len(shards) + len(dev_shards) + len(static_files) + len(extras)
                + 2)
     if planned > MAX_FILES:
@@ -173,7 +185,7 @@ def internal_links(dist):
             link = link.replace("&amp;", "&")
             if link.startswith(base):
                 link = link[len(base):] or "/"
-            if link.startswith("/") and not link.startswith("//"):
+            if link.startswith("/") and not link.startswith("//") and not WORKER_ROUTE.match(urlsplit(link).path):
                 yield f.relative_to(dist), link
     for sitemap in sorted(dist.glob("sitemap*.xml")):
         for loc in LOC_RE.findall(sitemap.read_text()):

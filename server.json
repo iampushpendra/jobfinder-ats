@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.iampushpendra/fortune500-jobs",
+  "title": "Fortune 500 Job Board",
+  "description": "Search open US jobs at Fortune 500 and top tech companies: pay, visa sponsorship, remote.",
+  "version": "1.0.0",
+  "websiteUrl": "https://fortune500-jobs.loan-book.workers.dev/agents",
+  "repository": { "url": "https://github.com/iampushpendra/jobfinder-ats", "source": "github" },
+  "remotes": [
+    { "type": "streamable-http", "url": "https://fortune500-jobs.loan-book.workers.dev/mcp" }
+  ]
+}

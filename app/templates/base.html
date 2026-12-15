@@ -21,6 +21,7 @@
     <meta name="twitter:image" content="{{ self.og_image() }}">
     {% if noindex %}<meta name="robots" content="noindex, follow">{% endif %}
     {% block canonical_tag %}<link rel="canonical" href="{% block canonical %}{{ site_url }}{{ request.path }}{% endblock %}">{% endblock %}
+    {% if not noindex %}<link rel="alternate" type="text/markdown" href="{{ site_url }}{{ '/index' if request.path == '/' else request.path }}.md">{% endif %}
     <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -95,6 +96,7 @@
                 <a href="/blog">Blog</a>
                 <a href="/reports">Hiring reports</a>
                 <a href="/open-data">Open data &amp; API</a>
+                <a href="/agents">For AI agents (MCP)</a>
                 <a href="/embed-jobs">Embed jobs</a>
                 <a href="/feed.xml">RSS</a>
                 <a href="/robots.txt">robots.txt</a>

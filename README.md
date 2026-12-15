@@ -1,6 +1,6 @@
 # jobfinder-ats
 
-Current version: **5.1.0** (2026-12-14), see [CHANGELOG.md](CHANGELOG.md).
+Current version: **5.2.0** (2026-12-15), see [CHANGELOG.md](CHANGELOG.md).
 
 US job board for Fortune 500 and top tech companies, published as a **static site on Cloudflare Pages**
 (project `fortune500-jobs`, https://fortune500-jobs.loan-book.workers.dev). This Mac rebuilds and deploys it every
@@ -29,6 +29,26 @@ requests and 2 in flight per host; `HOST_RULES` slows Amazon, Apple, Microsoft a
 `HTTP_RETRIES` (default 4, exponential backoff, Retry-After honoured), `JOB_PAGE_CAP`
 (default 15000 job detail pages), `LOCATION_MIN_JOBS` (default 15 jobs for a location page),
 `WORKDAY_DESC_PER_NIGHT` (default 3000), `WORKDAY_DESC_WORKERS` (default 8).
+
+## For AI agents
+
+The Worker (`worker/index.js`, `main` in `wrangler.jsonc`) runs first only for agent routes; every
+other request is a plain static-asset hit:
+
+- `/mcp`: a stateless MCP server (Streamable HTTP, JSON responses, no auth) with five read-only tools:
+  `search_jobs`, `get_job`, `list_companies`, `salary_data`, `market_summary` (`worker/mcp.js`).
+- `/api/search`, `/api/job`: the same search and job lookup as JSON over GET, described by `/openapi.json`.
+- `<page>.md`: a Markdown copy of any page (`/index.md` for home), converted from the built HTML
+  (`worker/markdown.js`); job cards become one line each.
+- `/.well-known/mcp/server-card.json`: served from `/agent/server-card.json`.
+
+Search runs the browser's own filter code (`static/jobs.js` `filterJobs`) over the same JSON shards,
+newest first, stopping once it has the requested page, so agents get the site's answers
+(`worker/search.js`). The build writes `llms.txt`, `llms-full.txt`, `openapi.json` and
+`agent/feed.json` (shard sizes plus the role/location/level rules) from `app/agents.py`, and the human
+docs page `/agents`. `server.json` is the MCP Registry manifest. Listings and launch drafts:
+`marketing/agent-distribution.md`. Tests: `test_agents.py` runs the Worker under node against a small
+build (`worker/fake-assets.mjs` stands in for the static assets).
 
 ## Local development
 

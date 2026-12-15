@@ -1,9 +1,15 @@
 {
   // Static site on Cloudflare Workers (static assets). Built by scripts/build_static.py into dist/.
+  // worker/index.js runs first only for the agent routes below (MCP server, search API, Markdown
+  // copies of pages); every other request is a plain static-asset hit.
   "name": "fortune500-jobs",
   "compatibility_date": "2026-12-08",
+  "main": "worker/index.js",
+  "observability": { "enabled": true },
   "assets": {
     "directory": "dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/mcp", "/api/*", "/*.md", "/.well-known/mcp/*", "/.well-known/mcp.json"],
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
   }

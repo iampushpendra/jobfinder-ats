@@ -1,5 +1,26 @@
 # Changelog
 
+## 5.2.0 (2026-12-15)
+### Agents
+- **MCP server at `/mcp`.** Stateless Streamable HTTP, no auth, five read-only tools: `search_jobs`
+  (keyword, location, company, work mode, visa sponsorship, minimum pay, posting age, level, stack,
+  Fortune 500; paging; a `see_all` link to the same search on the site), `get_job` (description, pay,
+  apply link from the job page's JobPosting data), `list_companies`, `salary_data`, `market_summary`.
+  Search reuses `static/jobs.js` over the JSON shards, so it answers exactly as the site does.
+- **JSON API** `/api/search` and `/api/job`, with an OpenAPI 3.1 spec at `/openapi.json` (GPT Actions,
+  function calling). CORS open.
+- **`llms.txt` and `llms-full.txt`**, generated nightly with live numbers (every company, location,
+  state, function and report).
+- **Markdown copy of every page** at `<path>.md` (`<link rel="alternate" type="text/markdown">` on
+  each indexable page; `X-Robots-Tag: noindex` on the Markdown so it never competes with the HTML).
+- **`/agents` page** with install steps for Claude, ChatGPT, Cursor and VS Code; footer link;
+  robots.txt points agents at `llms.txt`. MCP server card at `/.well-known/mcp/server-card.json`;
+  `server.json` for the official MCP Registry.
+### Deploy
+- `wrangler.jsonc` now has `main: worker/index.js` with `run_worker_first` limited to the agent routes,
+  and Workers observability on (MCP client names and tool calls are logged; no personal data).
+- The link checker skips Worker-served paths (`*.md`, `/mcp`, `/api/*`).
+
 ## 5.1.0 (2026-12-14)
 ### Pipeline
 - **Google Indexing API.** `scripts/google_indexing.py` runs after IndexNow each night: URL_UPDATED for job

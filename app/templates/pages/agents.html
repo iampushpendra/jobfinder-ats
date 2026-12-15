@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% block title %}Job Search MCP Server &amp; API for AI Agents: US Fortune 500 Jobs | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}Free MCP server and JSON API to search {{ '{:,}'.format(stats.total) }} open US jobs at {{ stats.companies }} Fortune 500 and top tech companies from Claude, ChatGPT, Cursor or your own agent: pay, visa sponsorship, remote. No key.{% endblock %}
+{% block og_title %}Search Fortune 500 jobs from Claude, ChatGPT or any AI agent{% endblock %}
+{% block og_description %}A free, no-auth MCP server and JSON API over open US jobs at Fortune 500 and top tech companies, refreshed nightly.{% endblock %}
+{% block extra_head %}<script type="application/ld+json">{{ {
+    "@context": "https://schema.org",
+    "@type": "WebAPI",
+    "name": "Fortune 500 Job Board MCP server and Search API",
+    "description": "Search open US jobs at Fortune 500 and top tech companies. Free, no authentication.",
+    "documentation": site_url ~ "/agents",
+    "url": mcp_url,
+    "termsOfService": site_url ~ "/about",
+    "provider": {"@type": "Organization", "name": "Fortune 500 Job Board", "url": site_url ~ "/"}
+} | tojson }}</script>{% endblock %}
+{% block content %}
+<article class="content-page report">
+    {{ breadcrumbs([("US jobs", "/"), ("For AI agents", None)]) }}
+    <h1>Search Fortune 500 jobs from your AI assistant</h1>
+    <p class="lede">A free MCP server and JSON API over {{ '{:,}'.format(stats.total) }} open US jobs at {{ stats.companies }} Fortune 500 and top tech companies, read nightly from the employers' own careers sites. Ask Claude, ChatGPT, Cursor or your own agent things like <em>"remote data engineer jobs at Fortune 500 companies that sponsor visas"</em> and get real postings with pay and a link to apply. No sign-up, no key.</p>
+
+    <section class="content-section">
+        <h2>MCP server</h2>
+        <p>Endpoint (Streamable HTTP, no authentication):</p>
+        <textarea readonly rows="1">{{ mcp_url }}</textarea>
+        <h3>Claude</h3>
+        <p>Claude.ai and Claude Desktop: Settings → Connectors → Add custom connector, and paste the URL above. Claude Code:</p>
+        <textarea readonly rows="1">claude mcp add --transport http fortune500-jobs {{ mcp_url }}</textarea>
+        <h3>ChatGPT</h3>
+        <p>Turn on developer mode in ChatGPT's settings (under Apps / Connectors), add a custom connector with the URL above, and choose no authentication.</p>
+        <h3>Cursor, VS Code, Windsurf and other clients</h3>
+        <textarea readonly rows="3">{"mcpServers": {"fortune500-jobs": {"url": "{{ mcp_url }}"}}}</textarea>
+        <h3>Tools</h3>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+            <tbody>{% for name, desc in tools %}<tr><td><code>{{ name }}</code></td><td>{{ desc[:1] | upper }}{{ desc[1:] }}.</td></tr>{% endfor %}</tbody>
+        </table></div>
+        <p>All tools are read-only. Results are the same as the search on <a href="/">the job board</a>, newest first, and every job links to the employer's own application page.</p>
+    </section>
+
+    <section class="content-section">
+        <h2>Search API</h2>
+        <p>The same search over plain GET, JSON out, CORS enabled. Spec: <a href="/openapi.json"><code>/openapi.json</code></a> (works as a ChatGPT GPT Action or for function calling).</p>
+        <textarea readonly rows="2">{{ site_url }}/api/search?q=software+engineer&location=austin&visa=1&limit=10
+{{ site_url }}/api/job?url={{ site_url }}/jobs/&lt;slug&gt;</textarea>
+        <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Parameter</th><th>Meaning</th></tr></thead>
+            <tbody>{% for p in search_params %}<tr><td><code>{{ p.name }}</code></td><td>{{ p.description }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+    </section>
+
+    <section class="content-section">
+        <h2>For crawlers and LLMs</h2>
+        <ul>
+            <li><a href="/llms.txt"><code>/llms.txt</code></a>: what this site is and where everything is.</li>
+            <li><a href="/llms-full.txt"><code>/llms-full.txt</code></a>: every company, location, state and report with its numbers, in one file.</li>
+            <li>Markdown: add <code>.md</code> to any page URL (the home page is <code>/index.md</code>).</li>
+            <li><a href="/open-data">Open data</a>: CSV and JSON aggregates under CC BY 4.0.</li>
+        </ul>
+        <p>Fair use: the data refreshes once a night, so cache freely. When you show results, please link to the job page or the employer's application page.</p>
+    </section>
+</article>
+{% endblock %}
