@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_job_card.html" import job_card %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% set total = c.visa_yes + c.visa_no %}
+{% if c.visa_yes and not c.visa_no %}{% set verdict = "Yes: every current " ~ company.name ~ " posting that mentions it says the role sponsors work visas." %}
+{% elif c.visa_yes and c.visa_yes >= c.visa_no %}{% set verdict = "Often: most current " ~ company.name ~ " postings that mention it say the role sponsors, some say it doesn't." %}
+{% elif c.visa_yes %}{% set verdict = "Sometimes: most current " ~ company.name ~ " postings that mention it say no, but " ~ c.visa_yes ~ " say the role sponsors." %}
+{% else %}{% set verdict = "Not in current postings: every " ~ company.name ~ " posting that mentions it says the role does not sponsor work visas." %}{% endif %}
+
+{% block title %}Does {{ company.name }} Sponsor H-1B Visas? What Its {{ c.jobs | num }} US Job Postings Say{% endblock %}
+{% block meta_description %}{{ verdict }} {{ c.visa_yes }} of {{ company.name }}'s open US postings say they sponsor work visas and {{ c.visa_no }} say they don't (as of {{ as_of }}).{% endblock %}
+{% block og_title %}Does {{ company.name }} sponsor visas?{% endblock %}
+{% block og_description %}{{ c.visa_yes }} postings say yes, {{ c.visa_no }} say no, from {{ company.name }}'s own careers page. Updated nightly.{% endblock %}
+{% block extra_head %}<script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+    {"@type": "Question", "name": "Does " ~ company.name ~ " sponsor H-1B visas?",
+     "acceptedAnswer": {"@type": "Answer", "text": verdict ~ " " ~ c.visa_yes ~ " of its " ~ c.jobs ~ " open US postings say they sponsor and " ~ c.visa_no ~ " say they don't, as of " ~ as_of ~ "."}},
+    {"@type": "Question", "name": "Which " ~ company.name ~ " jobs sponsor visas?",
+     "acceptedAnswer": {"@type": "Answer", "text": "The postings listed on this page are the current " ~ company.name ~ " US roles whose descriptions say they sponsor work visas."}}]} | tojson }}</script>{% endblock %}
+
+{% block content %}
+<article class="content-page">
+    {{ breadcrumbs([("US jobs", "/"), ("Visa sponsor checker", "/tools/visa-sponsor-check"), (company.name, None)]) }}
+    <h1>Does {{ company.name }} sponsor H-1B visas?</h1>
+    <p class="lede"><strong>{{ verdict }}</strong> Of {{ company.name }}'s {{ c.jobs | num }}{{ '+' if c.capped }} open US postings on {{ as_of }}, <strong>{{ c.visa_yes | num }} say they sponsor</strong> work visas and <strong>{{ c.visa_no | num }} say they don't</strong>; the rest don't say.</p>
+
+    <section class="content-section">
+        <dl class="facts">
+            <dt>Postings that say they sponsor</dt><dd>{{ c.visa_yes | num }}{% if c.visa_yes %} · <a href="/?co={{ company.name | urlencode }}&visa=1">search them</a>{% endif %}</dd>
+            <dt>Postings that say they don't</dt><dd>{{ c.visa_no | num }}</dd>
+            <dt>Postings that don't mention it</dt><dd>{{ (c.jobs - total) | num }}</dd>
+            <dt>All {{ company.name }} jobs</dt><dd><a href="/companies/{{ company_key }}">{{ c.jobs | num }} open US roles</a></dd>
+        </dl>
+        <p class="muted">We read each posting's description for statements such as "we sponsor H-1B" or "we are unable to sponsor now or in the future". A statement applies to that role only: many employers sponsor for some teams and not others, so confirm with the recruiter. Not legal advice.</p>
+    </section>
+
+    {% if yes_cards %}
+    <section class="jobs-listing" aria-label="{{ company.name }} jobs that sponsor visas">
+        <h2>{{ company.name }} jobs that say they sponsor</h2>
+        {% for job, v in yes_cards %}{{ job_card(job, v) }}{% endfor %}
+    </section>
+    {% endif %}
+    {% if no_cards and not yes_cards %}
+    <section class="jobs-listing" aria-label="{{ company.name }} jobs that say they don't sponsor">
+        <h2>Examples of postings that say they don't sponsor</h2>
+        {% for job, v in no_cards %}{{ job_card(job, v) }}{% endfor %}
+    </section>
+    {% endif %}
+
+    {% if others %}
+    <section class="related-links">
+        <h2>Other companies whose postings say they sponsor</h2>
+        <div class="link-group">{% for o in others %}<a href="/visa-sponsorship/{{ o.key }}">{{ o.company }}</a>{% endfor %}</div>
+        <p><a href="/tools/visa-sponsor-check">Check any company</a> · <a href="/reports/visa-sponsorship">Visa Sponsorship Tracker</a> · <a href="/data/v1/visa_sponsor_jobs.csv" download>all sponsoring jobs (CSV)</a></p>
+    </section>
+    {% endif %}
+</article>
+{% endblock %}

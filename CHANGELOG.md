@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.4.0 (2026-12-15)
+- **"Does <company> sponsor H-1B visas?" pages** at `/visa-sponsorship/<key>` for every company whose
+  live postings say yes or no at least 5 times (~87): a one-line verdict, counts, the postings that
+  say they sponsor, FAQPage markup. Linked from company pages and the visa sponsor checker.
+- `scripts/social_post.py`: a nightly new-jobs digest for Bluesky and a Telegram channel, posted only
+  when `BLUESKY_*` / `TELEGRAM_*` settings exist; `--dry-run` prints it. Called by the nightly job.
+- `server.json` on the current MCP Registry schema (2025-12-11).
+- Distribution: public job list repo github.com/iampushpendra/fortune500-new-grad-jobs (refreshed
+  nightly via `JOBLIST_REPO`), public-apis PR #10451, Bing Webmaster Tools (imported from Search Console).
+
 ## 5.3.0 (2026-12-15)
 ### Indexing
 - **`sitemap-jobs.xml` lists the 2,000 strongest job pages** (pay stated first, newest first) instead

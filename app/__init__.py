@@ -38,6 +38,7 @@ COMPANY_THIN_JOBS = 3     # company pages with fewer jobs: same
 # left "crawled, not indexed", so the sitemap carries the strongest ones (pay stated, newest first).
 # Every job page is still built and still goes to IndexNow and the Indexing API (job-urls.txt).
 SITEMAP_JOBS = 2000
+VISA_MIN_STATEMENTS = 5   # postings that say yes or no before a company gets /visa-sponsorship/<key>
 TOOLS = [("salary-check", "Salary and offer checker",
           "Type a role, metro and an offer: see how it compares with pay ranges that employers publish."),
          ("visa-sponsor-check", "Visa sponsor checker",
@@ -173,6 +174,7 @@ def site_paths(today=None):
     paths += [(f"/reports/salaries/{slug}", None) for slug in salary_role_pages()]
     paths += [("/open-data", None), ("/embed-jobs", None), ("/embed", None)]
     paths += [("/tools", None)] + [(f"/tools/{slug}", None) for slug, _, _ in TOOLS]
+    paths += [(f"/visa-sponsorship/{key}", None) for key in visa_company_keys()]
     paths += [(p, None) for p in dev_paths()]
     return paths
 
@@ -184,6 +186,13 @@ def dev_paths():
     out += [f"/dev/{k}/{p}" for k, p, _ in d["combos"]]
     out += [f"/dev/{slug}/salary" for slug in d["salary_pages"]]
     return out
+
+
+def visa_company_keys():
+    """Companies whose live postings say often enough whether they sponsor visas."""
+    live = set(live_company_keys())
+    return [c["key"] for c in reports.summary()["companies"]
+            if c["key"] in live and c["visa_yes"] + c["visa_no"] >= VISA_MIN_STATEMENTS]
 
 
 def salary_role_pages():
@@ -376,6 +385,7 @@ def create_app(test_config=None):
                                ats_name=ATS_NAMES.get(cfg["ats"], "careers site"),
                                data=data, as_of=s["totals"]["as_of"], min_share=reports.MIN_COMPANY_JOBS,
                                rss=f"/feeds/company/{company_key}.xml",
+                               visa_page=company_key in visa_company_keys(),
                                website=companies_meta.website(company_key),
                                noindex=total < COMPANY_THIN_JOBS,
                                stats=stats())
@@ -648,12 +658,30 @@ def create_app(test_config=None):
     def visa_check():
         s = reports.summary()
         live = set(live_company_keys())
+        pages = set(visa_company_keys())
         companies = [{"name": c["company"], "key": c["key"] if c["key"] in live else None, "jobs": c["jobs"],
-                      "yes": c["visa_yes"], "no": c["visa_no"], "f500": c["fortune500"]} for c in s["companies"]]
+                      "yes": c["visa_yes"], "no": c["visa_no"], "f500": c["fortune500"],
+                      "visa_page": c["key"] in pages} for c in s["companies"]]
         companies.sort(key=lambda c: c["name"].lower())
         sponsors = sorted((c for c in companies if c["yes"]), key=lambda c: (-c["yes"], c["name"]))
         return render_template("tools/visa_check.html", companies=companies, sponsors=sponsors[:25],
                                n_sponsors=len(sponsors), t=s["totals"], stats=stats())
+
+    @app.route("/visa-sponsorship/<company_key>")
+    def visa_company(company_key):
+        if company_key not in sourcer.COMPANIES or company_key not in visa_company_keys():
+            abort(404)
+        cfg = sourcer.COMPANIES[company_key]
+        s = reports.summary()
+        c = next(x for x in s["companies"] if x["key"] == company_key)
+        jobs = sourcer.search_jobs(company=cfg["name"])
+        yes = [j for j in jobs if j.get("visa") == "yes"][:20]
+        no = [j for j in jobs if j.get("visa") == "no"][:5]
+        pages = set(visa_company_keys())
+        others = [x for x in s["companies"] if x["key"] in pages and x["key"] != company_key and x["visa_yes"]][:12]
+        return render_template("pages/visa_company.html", company=cfg, company_key=company_key, c=c,
+                               yes_cards=with_views(yes), no_cards=with_views(no), others=others,
+                               as_of=s["totals"]["as_of"], stats=stats())
 
     @app.route("/feeds/<kind>/<slug>.xml")
     def job_feed(kind, slug):

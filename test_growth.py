@@ -68,6 +68,20 @@ class GrowthTest(unittest.TestCase):
         self.assertIn("/tools/salary-check", (self.dist / "sitemap-pages.xml").read_text())
         self.assertIn('href="/tools"', (self.dist / "index.html").read_text())
 
+    def test_visa_company_pages(self):
+        with mock.patch("app.VISA_MIN_STATEMENTS", 1):
+            client = create_app().test_client()
+            keys = [k for k in ("fakeco", "other") if client.get(f"/visa-sponsorship/{k}").status_code == 200]
+            self.assertTrue(keys)
+            html = client.get(f"/visa-sponsorship/{keys[0]}").get_data(as_text=True)
+            self.assertIn("sponsor H-1B visas?</h1>", html)
+            self.assertIn('"@type": "FAQPage"', html)
+            self.assertIn(f"/visa-sponsorship/{keys[0]}", client.get("/sitemap-pages.xml").get_data(as_text=True))
+            self.assertEqual(client.get("/visa-sponsorship/nope").status_code, 404)
+        with mock.patch("app.VISA_MIN_STATEMENTS", 10 ** 6):   # thin: no page, not in the sitemap
+            client = create_app().test_client()
+            self.assertEqual(client.get(f"/visa-sponsorship/{keys[0]}").status_code, 404)
+
     def test_hub_ledes_open_with_the_answer(self):
         company = (self.dist / "companies" / "fakeco.html").read_text()
         self.assertRegex(company, r'<p class="lede"><strong>FakeCo</strong> has <strong>[\d,]+\+? open US roles</strong> as of 20')

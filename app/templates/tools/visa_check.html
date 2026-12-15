@@ -47,7 +47,8 @@
             : c.yes ? 'It depends on the role: some postings say it sponsors, some say it doesn\'t.'
             : c.no ? 'Its postings that mention it say it <strong>does not sponsor</strong>.'
             : 'None of its current postings mention visa sponsorship either way.';
-        var link = c.key ? '<a href="' + ['', 'companies', c.key].join('/') + '">' + esc(c.name) + ' jobs</a> · ' : '';
+        var link = (c.visa_page ? '<a href="' + ['', 'visa-sponsorship', c.key].join('/') + '">Does ' + esc(c.name) + ' sponsor? Details</a> · ' : '')
+            + (c.key ? '<a href="' + ['', 'companies', c.key].join('/') + '">' + esc(c.name) + ' jobs</a> · ' : '');
         out.innerHTML = '<p><strong>' + esc(c.name) + '</strong>: ' + verdict + ' ' + c.yes + ' of ' + c.jobs + ' open US postings say yes, ' + c.no + ' say no.</p>'
             + '<p>' + link + (c.yes ? '<a href="/?co=' + encodeURIComponent(c.name) + '&visa=1">' + esc(c.name) + ' jobs that say they sponsor</a>' : '') + '</p>';
     }

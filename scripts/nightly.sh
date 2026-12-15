@@ -122,5 +122,7 @@ $PY scripts/google_indexing.py || echo "warning: Google Indexing API submit fail
 if [ -n "${JOBLIST_REPO:-}" ]; then   # optional: a clone of the public GitHub job-list repo
     $PY scripts/github_list.py --out "$JOBLIST_REPO" --push || echo "warning: GitHub job list update failed"
 fi
+# Daily digest to Bluesky / Telegram: posts only where BLUESKY_* / TELEGRAM_* are set (scripts/social_post.py)
+$PY scripts/social_post.py || echo "warning: social digest failed"
 $PY scripts/pipeline.py finish --result ok --deployed
 echo "=== done $(date '+%H:%M:%S'): $total jobs deployed to $PROJECT ==="
