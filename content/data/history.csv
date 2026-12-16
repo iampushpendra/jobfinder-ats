@@ -336,3 +336,847 @@ date,dimension,key,jobs,with_pay
 2026-12-13,team,Research & ML,2814,1370
 2026-12-13,team,Sales & GTM,6521,3291
 2026-12-13,total,all,43929,18299
+2026-12-14,company,1Password,46,46
+2026-12-14,company,3M,354,15
+2026-12-14,company,AIG,145,8
+2026-12-14,company,AT&T,1148,246
+2026-12-14,company,Abbott,976,147
+2026-12-14,company,Abridge,33,33
+2026-12-14,company,Acorns,7,5
+2026-12-14,company,Addepar,50,50
+2026-12-14,company,Adobe,168,16
+2026-12-14,company,Affirm,151,146
+2026-12-14,company,Airbnb,86,85
+2026-12-14,company,Airbyte,9,9
+2026-12-14,company,Airtable,7,7
+2026-12-14,company,Alchemy,13,11
+2026-12-14,company,Algolia,4,4
+2026-12-14,company,Alloy,27,27
+2026-12-14,company,Allstate,279,37
+2026-12-14,company,Amazon,6240,486
+2026-12-14,company,Amgen,706,43
+2026-12-14,company,Amplitude,36,30
+2026-12-14,company,Analog Devices,307,26
+2026-12-14,company,Anduril,2513,2455
+2026-12-14,company,Anthropic,556,550
+2026-12-14,company,Anyscale,19,19
+2026-12-14,company,Appian,118,110
+2026-12-14,company,Apple,4763,0
+2026-12-14,company,Applied Materials,1056,106
+2026-12-14,company,Archer Aviation,80,79
+2026-12-14,company,Asana,43,41
+2026-12-14,company,Astranis,159,135
+2026-12-14,company,Attentive,31,31
+2026-12-14,company,Axios,42,40
+2026-12-14,company,BILL,43,43
+2026-12-14,company,Bank of America,1380,88
+2026-12-14,company,Baseten,106,104
+2026-12-14,company,Baxter,324,51
+2026-12-14,company,Becton Dickinson,576,47
+2026-12-14,company,Benchling,44,44
+2026-12-14,company,Betterment,19,17
+2026-12-14,company,Bitwarden,13,10
+2026-12-14,company,BlackRock,128,8
+2026-12-14,company,Blend,9,9
+2026-12-14,company,Block,121,107
+2026-12-14,company,Boeing,687,180
+2026-12-14,company,Box,83,81
+2026-12-14,company,Braze,306,304
+2026-12-14,company,Brex,273,252
+2026-12-14,company,Bristol Myers Squibb,400,56
+2026-12-14,company,Broadcom,325,2
+2026-12-14,company,BuzzFeed,6,4
+2026-12-14,company,C3 AI,76,69
+2026-12-14,company,CVS Health,1447,1442
+2026-12-14,company,Cadence,173,28
+2026-12-14,company,Capital One,1801,186
+2026-12-14,company,Cardinal Health,667,89
+2026-12-14,company,Carta,38,23
+2026-12-14,company,Carvana,1505,808
+2026-12-14,company,Caterpillar,381,128
+2026-12-14,company,Centene,417,90
+2026-12-14,company,Cerebras,106,63
+2026-12-14,company,Character.AI,13,13
+2026-12-14,company,ChargePoint,23,20
+2026-12-14,company,Checkr,34,34
+2026-12-14,company,Chevron,23,1
+2026-12-14,company,Chime,76,76
+2026-12-14,company,Ciena,54,4
+2026-12-14,company,Cigna,294,0
+2026-12-14,company,CircleCI,16,16
+2026-12-14,company,Cisco,528,165
+2026-12-14,company,Citi,1427,174
+2026-12-14,company,ClickHouse,102,90
+2026-12-14,company,Cloudflare,304,187
+2026-12-14,company,Clover Health,55,50
+2026-12-14,company,Coca-Cola,72,0
+2026-12-14,company,Cockroach Labs,6,5
+2026-12-14,company,Cognition,83,9
+2026-12-14,company,Cohere,60,36
+2026-12-14,company,Coinbase,182,176
+2026-12-14,company,Compass,151,141
+2026-12-14,company,Contentful,29,29
+2026-12-14,company,CoreWeave,321,308
+2026-12-14,company,Coupang,52,49
+2026-12-14,company,Coursera,9,8
+2026-12-14,company,Cribl,50,4
+2026-12-14,company,CrowdStrike,217,58
+2026-12-14,company,Crusoe,243,240
+2026-12-14,company,DRW,77,73
+2026-12-14,company,Databricks,410,380
+2026-12-14,company,Datadog,211,210
+2026-12-14,company,Dataiku,20,17
+2026-12-14,company,Dave,7,7
+2026-12-14,company,Decagon,74,72
+2026-12-14,company,DigitalOcean,95,89
+2026-12-14,company,Discord,26,26
+2026-12-14,company,DoorDash,399,381
+2026-12-14,company,Doximity,13,12
+2026-12-14,company,Dropbox,65,59
+2026-12-14,company,Duolingo,50,49
+2026-12-14,company,Elastic,136,103
+2026-12-14,company,Elevance Health,261,40
+2026-12-14,company,ElevenLabs,37,0
+2026-12-14,company,Epic Games,86,37
+2026-12-14,company,Equifax,59,0
+2026-12-14,company,Equinix,111,0
+2026-12-14,company,Everlane,30,27
+2026-12-14,company,FIS,234,7
+2026-12-14,company,Faire,62,62
+2026-12-14,company,FanDuel,93,93
+2026-12-14,company,Fastly,41,40
+2026-12-14,company,Fidelity Investments,789,41
+2026-12-14,company,Figma,108,101
+2026-12-14,company,Figure,29,28
+2026-12-14,company,Fireblocks,16,12
+2026-12-14,company,Fiserv,335,41
+2026-12-14,company,Fivetran,124,122
+2026-12-14,company,Flatiron Health,9,2
+2026-12-14,company,Flexport,113,88
+2026-12-14,company,GE Aerospace,358,33
+2026-12-14,company,GE HealthCare,337,49
+2026-12-14,company,GE Vernova,687,150
+2026-12-14,company,Gap Inc,211,1
+2026-12-14,company,Gemini,5,4
+2026-12-14,company,General Dynamics IT,1221,189
+2026-12-14,company,General Motors,472,20
+2026-12-14,company,Gilead,276,22
+2026-12-14,company,GitLab,109,96
+2026-12-14,company,Glean,89,89
+2026-12-14,company,GlobalFoundries,445,21
+2026-12-14,company,Glossier,8,6
+2026-12-14,company,GoDaddy,9,9
+2026-12-14,company,GoFundMe,22,22
+2026-12-14,company,Gong,42,32
+2026-12-14,company,Grafana Labs,73,50
+2026-12-14,company,Groupon,8,7
+2026-12-14,company,Gusto,85,80
+2026-12-14,company,HP,371,24
+2026-12-14,company,HPE,862,1
+2026-12-14,company,Harness,44,39
+2026-12-14,company,Harvey,228,227
+2026-12-14,company,Headway,73,65
+2026-12-14,company,Hex,44,42
+2026-12-14,company,Home Depot,898,57
+2026-12-14,company,Honeycomb,14,10
+2026-12-14,company,HubSpot,13,13
+2026-12-14,company,Hudson River Trading,67,8
+2026-12-14,company,Humana,371,70
+2026-12-14,company,IMC Trading,62,49
+2026-12-14,company,Included Health,29,18
+2026-12-14,company,Instacart,96,95
+2026-12-14,company,Intel,443,32
+2026-12-14,company,Intercom,54,50
+2026-12-14,company,Ironclad,22,22
+2026-12-14,company,JFrog,38,35
+2026-12-14,company,Jane Street,85,0
+2026-12-14,company,Johnson & Johnson,401,88
+2026-12-14,company,Johnson Controls,853,160
+2026-12-14,company,Jump Trading,17,17
+2026-12-14,company,Justworks,90,85
+2026-12-14,company,KLA,510,43
+2026-12-14,company,Kickstarter,3,3
+2026-12-14,company,Klaviyo,100,100
+2026-12-14,company,Kodiak Robotics,43,29
+2026-12-14,company,Kraft Heinz,295,1
+2026-12-14,company,Labelbox,14,13
+2026-12-14,company,Lambda,112,112
+2026-12-14,company,LangChain,83,83
+2026-12-14,company,Lattice,5,5
+2026-12-14,company,LaunchDarkly,19,19
+2026-12-14,company,Leidos,1994,264
+2026-12-14,company,Linear,16,9
+2026-12-14,company,Lowe's,1958,200
+2026-12-14,company,Lucid Motors,417,255
+2026-12-14,company,Lyft,77,77
+2026-12-14,company,Marvell,221,0
+2026-12-14,company,Mastercard,117,12
+2026-12-14,company,McKesson,441,66
+2026-12-14,company,Medtronic,212,95
+2026-12-14,company,Merck,242,92
+2026-12-14,company,Mercor,98,97
+2026-12-14,company,Mercury,65,65
+2026-12-14,company,Micron,641,34
+2026-12-14,company,Microsoft,20,0
+2026-12-14,company,Mixpanel,28,27
+2026-12-14,company,Modal,46,45
+2026-12-14,company,Mondelez,604,122
+2026-12-14,company,MongoDB,176,166
+2026-12-14,company,Morgan Stanley,763,52
+2026-12-14,company,Motional,56,56
+2026-12-14,company,Motorola Solutions,86,14
+2026-12-14,company,Mozilla,25,14
+2026-12-14,company,NCR Voyix,133,0
+2026-12-14,company,NVIDIA,1411,0
+2026-12-14,company,Navan,128,95
+2026-12-14,company,Neo4j,20,17
+2026-12-14,company,NerdWallet,19,19
+2026-12-14,company,Netflix,255,0
+2026-12-14,company,Netlify,4,3
+2026-12-14,company,Netskope,50,49
+2026-12-14,company,New Relic,12,12
+2026-12-14,company,Nextdoor,26,25
+2026-12-14,company,Nike,153,3
+2026-12-14,company,Northrop Grumman,1963,396
+2026-12-14,company,Notion,90,86
+2026-12-14,company,Nuro,92,92
+2026-12-14,company,OfferUp,4,4
+2026-12-14,company,Okta,133,132
+2026-12-14,company,Omada Health,27,27
+2026-12-14,company,OpenAI,685,685
+2026-12-14,company,Optiver,46,33
+2026-12-14,company,Oscar Health,165,163
+2026-12-14,company,PTC,93,11
+2026-12-14,company,PagerDuty,40,18
+2026-12-14,company,Palantir,244,203
+2026-12-14,company,Paxos,21,21
+2026-12-14,company,PayPal,302,43
+2026-12-14,company,Peloton,41,41
+2026-12-14,company,Perplexity,126,125
+2026-12-14,company,Pfizer,131,29
+2026-12-14,company,Physical Intelligence,42,1
+2026-12-14,company,Pinecone,9,9
+2026-12-14,company,Ping Identity,45,43
+2026-12-14,company,Pinterest,103,92
+2026-12-14,company,Plaid,128,128
+2026-12-14,company,PlanetScale,4,4
+2026-12-14,company,Point72,101,67
+2026-12-14,company,PrizePicks,22,19
+2026-12-14,company,Procter & Gamble,210,20
+2026-12-14,company,Prudential,106,9
+2026-12-14,company,PubMatic,34,33
+2026-12-14,company,Pure Storage,242,236
+2026-12-14,company,Qualtrics,159,101
+2026-12-14,company,Quora,7,7
+2026-12-14,company,RTX,1580,21
+2026-12-14,company,Railway,7,0
+2026-12-14,company,Ramp,171,163
+2026-12-14,company,Red Hat,41,5
+2026-12-14,company,Reddit,153,147
+2026-12-14,company,Redis,8,8
+2026-12-14,company,Relativity Space,391,391
+2026-12-14,company,Render,40,38
+2026-12-14,company,Replit,31,29
+2026-12-14,company,Riot Games,92,16
+2026-12-14,company,Ripple,63,58
+2026-12-14,company,Ro,54,52
+2026-12-14,company,Robinhood,173,172
+2026-12-14,company,Roblox,229,226
+2026-12-14,company,Rocket Lab,483,419
+2026-12-14,company,Rubrik,92,64
+2026-12-14,company,Salesforce,562,59
+2026-12-14,company,SambaNova,80,67
+2026-12-14,company,Samsara,248,245
+2026-12-14,company,Saronic,315,50
+2026-12-14,company,Scale AI,127,119
+2026-12-14,company,Scopely,42,33
+2026-12-14,company,SeatGeek,34,34
+2026-12-14,company,SentinelOne,68,67
+2026-12-14,company,Sentry,28,28
+2026-12-14,company,Sierra,117,111
+2026-12-14,company,Sigma Computing,62,57
+2026-12-14,company,SingleStore,27,16
+2026-12-14,company,Skydio,168,167
+2026-12-14,company,Smartsheet,37,32
+2026-12-14,company,Snap,134,21
+2026-12-14,company,Snorkel AI,39,34
+2026-12-14,company,Snowflake,247,234
+2026-12-14,company,Snyk,17,17
+2026-12-14,company,SoFi,62,1
+2026-12-14,company,Socure,64,64
+2026-12-14,company,Sony,65,10
+2026-12-14,company,Sourcegraph,9,1
+2026-12-14,company,SpaceX,3498,1757
+2026-12-14,company,Squarespace,17,17
+2026-12-14,company,Stability AI,4,4
+2026-12-14,company,Starburst,21,21
+2026-12-14,company,State Street,393,22
+2026-12-14,company,Stitch Fix,12,12
+2026-12-14,company,Strava,21,21
+2026-12-14,company,Stripe,363,6
+2026-12-14,company,Sumo Logic,6,6
+2026-12-14,company,Suno,47,47
+2026-12-14,company,Supabase,63,0
+2026-12-14,company,Synchrony,7,0
+2026-12-14,company,T-Mobile,1998,234
+2026-12-14,company,Tailscale,81,45
+2026-12-14,company,Tanium,49,46
+2026-12-14,company,Target,2000,180
+2026-12-14,company,Temporal,77,77
+2026-12-14,company,The Trade Desk,112,109
+2026-12-14,company,Thermo Fisher,793,109
+2026-12-14,company,Thumbtack,14,14
+2026-12-14,company,Toast,193,189
+2026-12-14,company,Together AI,62,50
+2026-12-14,company,Tower Research Capital,34,28
+2026-12-14,company,Travelers,340,56
+2026-12-14,company,Trimble,96,27
+2026-12-14,company,Tripadvisor,1,1
+2026-12-14,company,Twilio,43,39
+2026-12-14,company,Twitch,50,50
+2026-12-14,company,Typeform,3,2
+2026-12-14,company,US Bank,1139,289
+2026-12-14,company,Unisys,108,0
+2026-12-14,company,Upstart,67,66
+2026-12-14,company,Vanta,24,24
+2026-12-14,company,Varda Space,119,118
+2026-12-14,company,Veeva,442,437
+2026-12-14,company,Vercel,63,61
+2026-12-14,company,Verizon,1064,176
+2026-12-14,company,Verkada,270,268
+2026-12-14,company,Virtu Financial,14,10
+2026-12-14,company,Visa,319,47
+2026-12-14,company,Vox Media,23,22
+2026-12-14,company,WHOOP,90,89
+2026-12-14,company,Warner Bros. Discovery,62,0
+2026-12-14,company,Warp,5,1
+2026-12-14,company,Waymo,280,279
+2026-12-14,company,Wealthfront,14,13
+2026-12-14,company,Webflow,16,14
+2026-12-14,company,Wells Fargo,1225,190
+2026-12-14,company,Wikimedia Foundation,16,15
+2026-12-14,company,Wiz,17,15
+2026-12-14,company,Workday,185,44
+2026-12-14,company,Writer,35,35
+2026-12-14,company,Yext,14,13
+2026-12-14,company,Yugabyte,14,9
+2026-12-14,company,Zillow,132,5
+2026-12-14,company,Zip,62,62
+2026-12-14,company,ZipRecruiter,47,47
+2026-12-14,company,Zipline,243,202
+2026-12-14,company,Zocdoc,51,48
+2026-12-14,company,Zoom,24,23
+2026-12-14,company,ZoomInfo,57,52
+2026-12-14,company,Zoox,256,231
+2026-12-14,company,Zscaler,139,139
+2026-12-14,company,athenahealth,50,9
+2026-12-14,company,eBay,87,10
+2026-12-14,dev,all,12237,5476
+2026-12-14,family,backend,339,237
+2026-12-14,family,data-engineering,414,155
+2026-12-14,family,devops-sre,952,386
+2026-12-14,family,embedded,337,118
+2026-12-14,family,frontend,196,104
+2026-12-14,family,full-stack,859,276
+2026-12-14,family,ml-ai,1416,565
+2026-12-14,family,mobile,138,57
+2026-12-14,family,qa,201,43
+2026-12-14,family,security,807,444
+2026-12-14,family,software-engineering,6578,3091
+2026-12-14,metro,atlanta,1694,651
+2026-12-14,metro,austin,3829,993
+2026-12-14,metro,baltimore,236,66
+2026-12-14,metro,boston,2917,1417
+2026-12-14,metro,charlotte,524,160
+2026-12-14,metro,chicago,2323,1214
+2026-12-14,metro,cincinnati,558,82
+2026-12-14,metro,columbus,384,85
+2026-12-14,metro,dallas,2302,685
+2026-12-14,metro,denver,1312,826
+2026-12-14,metro,detroit,540,103
+2026-12-14,metro,houston,869,166
+2026-12-14,metro,indianapolis,477,112
+2026-12-14,metro,kansas-city,268,70
+2026-12-14,metro,las-vegas,230,95
+2026-12-14,metro,los-angeles,6285,4308
+2026-12-14,metro,miami,535,180
+2026-12-14,metro,minneapolis,731,203
+2026-12-14,metro,nashville,421,114
+2026-12-14,metro,new-york,9509,5709
+2026-12-14,metro,orlando,184,56
+2026-12-14,metro,philadelphia,438,186
+2026-12-14,metro,phoenix,1286,400
+2026-12-14,metro,pittsburgh,224,111
+2026-12-14,metro,portland,942,207
+2026-12-14,metro,raleigh,661,245
+2026-12-14,metro,sacramento,340,76
+2026-12-14,metro,salt-lake-city,542,254
+2026-12-14,metro,san-diego,1061,220
+2026-12-14,metro,san-francisco,17760,9291
+2026-12-14,metro,seattle,5640,2851
+2026-12-14,metro,st-louis,275,72
+2026-12-14,metro,tampa,376,113
+2026-12-14,metro,washington-dc,5282,1859
+2026-12-14,stack,angular,210,158
+2026-12-14,stack,aws,2135,1468
+2026-12-14,stack,azure,826,757
+2026-12-14,stack,cpp,2004,1438
+2026-12-14,stack,csharp,667,320
+2026-12-14,stack,django,47,42
+2026-12-14,stack,docker,709,608
+2026-12-14,stack,gcp,922,838
+2026-12-14,stack,go,1667,1416
+2026-12-14,stack,java,1823,1159
+2026-12-14,stack,javascript,764,621
+2026-12-14,stack,kafka,562,488
+2026-12-14,stack,kotlin,283,249
+2026-12-14,stack,kubernetes,1840,1612
+2026-12-14,stack,llm,1291,1025
+2026-12-14,stack,nodejs,246,213
+2026-12-14,stack,php,12,11
+2026-12-14,stack,python,3393,2774
+2026-12-14,stack,pytorch,347,287
+2026-12-14,stack,react,980,819
+2026-12-14,stack,ruby,280,216
+2026-12-14,stack,rust,890,726
+2026-12-14,stack,scala,315,256
+2026-12-14,stack,spark,267,233
+2026-12-14,stack,spring,76,59
+2026-12-14,stack,sql,1376,1146
+2026-12-14,stack,swift,120,84
+2026-12-14,stack,tensorflow,176,147
+2026-12-14,stack,terraform,770,663
+2026-12-14,stack,typescript,1086,904
+2026-12-14,stack,vue,72,60
+2026-12-14,team,Data & Analytics,4289,1437
+2026-12-14,team,Design,1054,404
+2026-12-14,team,Engineering,25395,9119
+2026-12-14,team,Marketing,1492,747
+2026-12-14,team,"Operations, Finance & People",4447,1831
+2026-12-14,team,Other,34371,9379
+2026-12-14,team,Product Management,2084,870
+2026-12-14,team,Research & ML,5231,1951
+2026-12-14,team,Sales & GTM,11883,4616
+2026-12-14,total,all,90246,30354
+2026-12-15,company,1Password,45,45
+2026-12-15,company,3M,355,22
+2026-12-15,company,AIG,143,8
+2026-12-15,company,AT&T,1126,294
+2026-12-15,company,Abbott,944,154
+2026-12-15,company,Abridge,33,33
+2026-12-15,company,Acorns,7,5
+2026-12-15,company,Addepar,50,50
+2026-12-15,company,Adobe,166,20
+2026-12-15,company,Affirm,148,143
+2026-12-15,company,Airbnb,84,83
+2026-12-15,company,Airbyte,9,9
+2026-12-15,company,Airtable,7,7
+2026-12-15,company,Alchemy,13,11
+2026-12-15,company,Algolia,3,3
+2026-12-15,company,Alloy,27,27
+2026-12-15,company,Allstate,285,42
+2026-12-15,company,Amazon,6170,511
+2026-12-15,company,Amgen,700,45
+2026-12-15,company,Amplitude,38,31
+2026-12-15,company,Analog Devices,304,27
+2026-12-15,company,Anduril,2497,2435
+2026-12-15,company,Anthropic,560,552
+2026-12-15,company,Anyscale,19,19
+2026-12-15,company,Appian,118,110
+2026-12-15,company,Apple,4795,0
+2026-12-15,company,Applied Materials,1051,117
+2026-12-15,company,Archer Aviation,79,78
+2026-12-15,company,Asana,45,43
+2026-12-15,company,Astranis,159,135
+2026-12-15,company,Attentive,31,31
+2026-12-15,company,Axios,41,39
+2026-12-15,company,BILL,43,43
+2026-12-15,company,Bank of America,1372,96
+2026-12-15,company,Baseten,106,104
+2026-12-15,company,Baxter,327,59
+2026-12-15,company,Becton Dickinson,574,56
+2026-12-15,company,Benchling,45,45
+2026-12-15,company,Betterment,19,17
+2026-12-15,company,Bitwarden,13,10
+2026-12-15,company,BlackRock,122,15
+2026-12-15,company,Blend,9,9
+2026-12-15,company,Block,122,108
+2026-12-15,company,Boeing,726,270
+2026-12-15,company,Box,83,81
+2026-12-15,company,Braze,306,304
+2026-12-15,company,Brex,273,252
+2026-12-15,company,Bristol Myers Squibb,405,83
+2026-12-15,company,Broadcom,328,5
+2026-12-15,company,BuzzFeed,6,4
+2026-12-15,company,C3 AI,75,68
+2026-12-15,company,CVS Health,1942,1938
+2026-12-15,company,Cadence,173,30
+2026-12-15,company,Capital One,1814,229
+2026-12-15,company,Cardinal Health,675,100
+2026-12-15,company,Carta,35,21
+2026-12-15,company,Carvana,1506,805
+2026-12-15,company,Caterpillar,371,142
+2026-12-15,company,Centene,413,101
+2026-12-15,company,Cerebras,105,62
+2026-12-15,company,Character.AI,13,13
+2026-12-15,company,ChargePoint,23,20
+2026-12-15,company,Checkr,33,33
+2026-12-15,company,Chevron,24,2
+2026-12-15,company,Chime,76,76
+2026-12-15,company,Ciena,57,5
+2026-12-15,company,Cigna,288,1
+2026-12-15,company,CircleCI,16,16
+2026-12-15,company,Cisco,528,181
+2026-12-15,company,Citi,1419,205
+2026-12-15,company,ClickHouse,101,89
+2026-12-15,company,Cloudflare,303,187
+2026-12-15,company,Clover Health,54,49
+2026-12-15,company,Coca-Cola,71,0
+2026-12-15,company,Cockroach Labs,6,5
+2026-12-15,company,Cognition,84,9
+2026-12-15,company,Cohere,60,36
+2026-12-15,company,Coinbase,173,167
+2026-12-15,company,Compass,134,124
+2026-12-15,company,Contentful,29,29
+2026-12-15,company,CoreWeave,324,310
+2026-12-15,company,Coupang,53,50
+2026-12-15,company,Coursera,9,8
+2026-12-15,company,Cribl,50,4
+2026-12-15,company,CrowdStrike,218,65
+2026-12-15,company,Crusoe,244,241
+2026-12-15,company,DRW,77,73
+2026-12-15,company,Databricks,411,381
+2026-12-15,company,Datadog,212,211
+2026-12-15,company,Dataiku,20,17
+2026-12-15,company,Dave,7,7
+2026-12-15,company,Decagon,74,72
+2026-12-15,company,DigitalOcean,99,93
+2026-12-15,company,Discord,26,26
+2026-12-15,company,DoorDash,396,379
+2026-12-15,company,Doximity,13,12
+2026-12-15,company,Dropbox,66,60
+2026-12-15,company,Duolingo,49,48
+2026-12-15,company,Elastic,122,98
+2026-12-15,company,Elevance Health,243,54
+2026-12-15,company,ElevenLabs,38,0
+2026-12-15,company,Epic Games,86,37
+2026-12-15,company,Equifax,62,0
+2026-12-15,company,Equinix,110,0
+2026-12-15,company,Everlane,30,27
+2026-12-15,company,FIS,231,7
+2026-12-15,company,Faire,62,62
+2026-12-15,company,FanDuel,93,93
+2026-12-15,company,Fastly,41,40
+2026-12-15,company,Fidelity Investments,790,60
+2026-12-15,company,Figma,110,103
+2026-12-15,company,Figure,29,28
+2026-12-15,company,Fireblocks,16,12
+2026-12-15,company,Fiserv,339,45
+2026-12-15,company,Fivetran,126,124
+2026-12-15,company,Flatiron Health,8,2
+2026-12-15,company,Flexport,115,90
+2026-12-15,company,GE Aerospace,347,34
+2026-12-15,company,GE HealthCare,329,49
+2026-12-15,company,GE Vernova,687,161
+2026-12-15,company,Gap Inc,208,1
+2026-12-15,company,Gemini,5,4
+2026-12-15,company,General Dynamics IT,1210,207
+2026-12-15,company,General Motors,476,32
+2026-12-15,company,Gilead,280,35
+2026-12-15,company,GitLab,109,96
+2026-12-15,company,Glean,89,89
+2026-12-15,company,GlobalFoundries,442,24
+2026-12-15,company,Glossier,8,6
+2026-12-15,company,GoDaddy,10,10
+2026-12-15,company,GoFundMe,23,23
+2026-12-15,company,Gong,42,32
+2026-12-15,company,Grafana Labs,75,52
+2026-12-15,company,Groupon,8,7
+2026-12-15,company,Gusto,85,80
+2026-12-15,company,HP,371,38
+2026-12-15,company,HPE,855,1
+2026-12-15,company,Harness,44,39
+2026-12-15,company,Harvey,234,233
+2026-12-15,company,Headway,72,64
+2026-12-15,company,Hex,41,39
+2026-12-15,company,Home Depot,900,60
+2026-12-15,company,Honeycomb,14,10
+2026-12-15,company,HubSpot,12,12
+2026-12-15,company,Hudson River Trading,67,7
+2026-12-15,company,Humana,399,115
+2026-12-15,company,IMC Trading,62,49
+2026-12-15,company,Included Health,29,18
+2026-12-15,company,Instacart,88,87
+2026-12-15,company,Intel,456,71
+2026-12-15,company,Intercom,57,53
+2026-12-15,company,Ironclad,22,22
+2026-12-15,company,JFrog,35,32
+2026-12-15,company,Jane Street,85,0
+2026-12-15,company,Johnson & Johnson,409,107
+2026-12-15,company,Johnson Controls,850,179
+2026-12-15,company,Jump Trading,17,17
+2026-12-15,company,Justworks,88,84
+2026-12-15,company,KLA,520,60
+2026-12-15,company,Kickstarter,3,3
+2026-12-15,company,Klaviyo,100,100
+2026-12-15,company,Kodiak Robotics,43,29
+2026-12-15,company,Kraft Heinz,297,1
+2026-12-15,company,Labelbox,14,13
+2026-12-15,company,Lambda,110,110
+2026-12-15,company,LangChain,83,83
+2026-12-15,company,Lattice,5,5
+2026-12-15,company,LaunchDarkly,19,19
+2026-12-15,company,Leidos,1994,303
+2026-12-15,company,Linear,16,9
+2026-12-15,company,Lowe's,1954,235
+2026-12-15,company,Lucid Motors,418,256
+2026-12-15,company,Lyft,77,77
+2026-12-15,company,Marvell,220,0
+2026-12-15,company,Mastercard,112,14
+2026-12-15,company,McKesson,435,71
+2026-12-15,company,Medtronic,207,98
+2026-12-15,company,Merck,235,96
+2026-12-15,company,Mercor,97,96
+2026-12-15,company,Mercury,64,64
+2026-12-15,company,Micron,640,37
+2026-12-15,company,Microsoft,20,0
+2026-12-15,company,Mixpanel,28,27
+2026-12-15,company,Modal,46,45
+2026-12-15,company,Mondelez,612,145
+2026-12-15,company,MongoDB,177,167
+2026-12-15,company,Morgan Stanley,762,59
+2026-12-15,company,Motional,54,54
+2026-12-15,company,Motorola Solutions,85,18
+2026-12-15,company,Mozilla,27,16
+2026-12-15,company,NCR Voyix,132,1
+2026-12-15,company,NVIDIA,1398,0
+2026-12-15,company,Navan,131,97
+2026-12-15,company,Neo4j,20,17
+2026-12-15,company,NerdWallet,19,19
+2026-12-15,company,Netflix,3,0
+2026-12-15,company,Netlify,4,3
+2026-12-15,company,Netskope,49,48
+2026-12-15,company,New Relic,14,14
+2026-12-15,company,Nextdoor,26,25
+2026-12-15,company,Nike,154,3
+2026-12-15,company,Northrop Grumman,1971,536
+2026-12-15,company,Notion,90,86
+2026-12-15,company,Nuro,92,92
+2026-12-15,company,OfferUp,4,4
+2026-12-15,company,Okta,133,132
+2026-12-15,company,Omada Health,27,27
+2026-12-15,company,OpenAI,683,683
+2026-12-15,company,Optiver,46,33
+2026-12-15,company,Oscar Health,166,164
+2026-12-15,company,PTC,93,25
+2026-12-15,company,PagerDuty,40,18
+2026-12-15,company,Palantir,246,206
+2026-12-15,company,Paxos,22,22
+2026-12-15,company,PayPal,308,71
+2026-12-15,company,Peloton,42,42
+2026-12-15,company,Perplexity,125,124
+2026-12-15,company,Pfizer,123,46
+2026-12-15,company,Physical Intelligence,41,1
+2026-12-15,company,Pinecone,9,9
+2026-12-15,company,Ping Identity,45,44
+2026-12-15,company,Pinterest,106,95
+2026-12-15,company,Plaid,127,127
+2026-12-15,company,PlanetScale,4,4
+2026-12-15,company,Point72,100,66
+2026-12-15,company,PrizePicks,20,17
+2026-12-15,company,Procter & Gamble,210,21
+2026-12-15,company,Prudential,106,9
+2026-12-15,company,PubMatic,34,33
+2026-12-15,company,Pure Storage,239,234
+2026-12-15,company,Qualtrics,164,102
+2026-12-15,company,Quora,7,7
+2026-12-15,company,RTX,1583,24
+2026-12-15,company,Railway,7,0
+2026-12-15,company,Ramp,169,161
+2026-12-15,company,Red Hat,43,7
+2026-12-15,company,Reddit,152,146
+2026-12-15,company,Redis,8,8
+2026-12-15,company,Relativity Space,383,383
+2026-12-15,company,Render,40,38
+2026-12-15,company,Replit,30,28
+2026-12-15,company,Riot Games,93,16
+2026-12-15,company,Ripple,63,58
+2026-12-15,company,Ro,53,51
+2026-12-15,company,Robinhood,169,168
+2026-12-15,company,Roblox,230,227
+2026-12-15,company,Rocket Lab,480,415
+2026-12-15,company,Rubrik,92,65
+2026-12-15,company,Salesforce,534,72
+2026-12-15,company,SambaNova,81,68
+2026-12-15,company,Samsara,249,246
+2026-12-15,company,Saronic,310,50
+2026-12-15,company,Scale AI,129,121
+2026-12-15,company,Scopely,44,35
+2026-12-15,company,SeatGeek,34,34
+2026-12-15,company,SentinelOne,68,67
+2026-12-15,company,Sentry,28,28
+2026-12-15,company,Sierra,116,110
+2026-12-15,company,Sigma Computing,62,57
+2026-12-15,company,SingleStore,27,16
+2026-12-15,company,Skydio,168,167
+2026-12-15,company,Smartsheet,39,32
+2026-12-15,company,Snap,137,26
+2026-12-15,company,Snorkel AI,40,35
+2026-12-15,company,Snowflake,245,232
+2026-12-15,company,Snyk,17,17
+2026-12-15,company,SoFi,60,1
+2026-12-15,company,Socure,64,64
+2026-12-15,company,Sony,65,11
+2026-12-15,company,Sourcegraph,9,1
+2026-12-15,company,SpaceX,3502,1762
+2026-12-15,company,Squarespace,17,17
+2026-12-15,company,Stability AI,4,4
+2026-12-15,company,Starburst,21,21
+2026-12-15,company,State Street,408,64
+2026-12-15,company,Stitch Fix,12,12
+2026-12-15,company,Strava,21,21
+2026-12-15,company,Stripe,362,6
+2026-12-15,company,Sumo Logic,6,6
+2026-12-15,company,Suno,46,46
+2026-12-15,company,Supabase,64,0
+2026-12-15,company,Synchrony,6,0
+2026-12-15,company,T-Mobile,1994,281
+2026-12-15,company,Tailscale,83,46
+2026-12-15,company,Tanium,49,46
+2026-12-15,company,Target,1999,294
+2026-12-15,company,Temporal,77,77
+2026-12-15,company,The Trade Desk,113,110
+2026-12-15,company,Thermo Fisher,788,112
+2026-12-15,company,Thumbtack,14,14
+2026-12-15,company,Toast,223,218
+2026-12-15,company,Together AI,63,51
+2026-12-15,company,Tower Research Capital,34,28
+2026-12-15,company,Travelers,338,59
+2026-12-15,company,Trimble,93,27
+2026-12-15,company,Tripadvisor,1,1
+2026-12-15,company,Twilio,43,39
+2026-12-15,company,Twitch,50,50
+2026-12-15,company,Typeform,3,2
+2026-12-15,company,US Bank,1119,303
+2026-12-15,company,Unisys,110,0
+2026-12-15,company,Upstart,68,67
+2026-12-15,company,Vanta,23,23
+2026-12-15,company,Varda Space,118,117
+2026-12-15,company,Veeva,444,439
+2026-12-15,company,Vercel,63,61
+2026-12-15,company,Verizon,1066,186
+2026-12-15,company,Verkada,272,270
+2026-12-15,company,Virtu Financial,15,10
+2026-12-15,company,Visa,318,57
+2026-12-15,company,Vox Media,23,22
+2026-12-15,company,WHOOP,91,90
+2026-12-15,company,Warner Bros. Discovery,62,1
+2026-12-15,company,Warp,5,1
+2026-12-15,company,Waymo,278,277
+2026-12-15,company,Wealthfront,14,13
+2026-12-15,company,Webflow,16,14
+2026-12-15,company,Wells Fargo,1208,209
+2026-12-15,company,Wikimedia Foundation,16,15
+2026-12-15,company,Wiz,17,15
+2026-12-15,company,Workday,181,53
+2026-12-15,company,Writer,35,35
+2026-12-15,company,Yext,14,13
+2026-12-15,company,Yugabyte,14,9
+2026-12-15,company,Zillow,129,13
+2026-12-15,company,Zip,61,61
+2026-12-15,company,ZipRecruiter,47,47
+2026-12-15,company,Zipline,243,202
+2026-12-15,company,Zocdoc,50,47
+2026-12-15,company,Zoom,25,24
+2026-12-15,company,ZoomInfo,58,53
+2026-12-15,company,Zoox,257,232
+2026-12-15,company,Zscaler,143,143
+2026-12-15,company,athenahealth,50,9
+2026-12-15,company,eBay,86,11
+2026-12-15,dev,all,12115,5580
+2026-12-15,family,backend,336,236
+2026-12-15,family,data-engineering,414,160
+2026-12-15,family,devops-sre,949,400
+2026-12-15,family,embedded,344,123
+2026-12-15,family,frontend,195,104
+2026-12-15,family,full-stack,858,290
+2026-12-15,family,ml-ai,1409,579
+2026-12-15,family,mobile,128,51
+2026-12-15,family,qa,199,46
+2026-12-15,family,security,818,461
+2026-12-15,family,software-engineering,6465,3130
+2026-12-15,metro,atlanta,1720,689
+2026-12-15,metro,austin,3862,1029
+2026-12-15,metro,baltimore,254,88
+2026-12-15,metro,boston,2949,1495
+2026-12-15,metro,charlotte,528,172
+2026-12-15,metro,chicago,2356,1278
+2026-12-15,metro,cincinnati,556,91
+2026-12-15,metro,columbus,380,96
+2026-12-15,metro,dallas,2313,740
+2026-12-15,metro,denver,1320,859
+2026-12-15,metro,detroit,546,113
+2026-12-15,metro,houston,870,193
+2026-12-15,metro,indianapolis,487,126
+2026-12-15,metro,kansas-city,270,78
+2026-12-15,metro,las-vegas,232,105
+2026-12-15,metro,los-angeles,6170,4344
+2026-12-15,metro,miami,549,209
+2026-12-15,metro,minneapolis,730,227
+2026-12-15,metro,nashville,420,125
+2026-12-15,metro,new-york,9500,5854
+2026-12-15,metro,orlando,192,66
+2026-12-15,metro,philadelphia,438,194
+2026-12-15,metro,phoenix,1346,472
+2026-12-15,metro,pittsburgh,232,115
+2026-12-15,metro,portland,949,230
+2026-12-15,metro,raleigh,652,244
+2026-12-15,metro,sacramento,346,91
+2026-12-15,metro,salt-lake-city,538,255
+2026-12-15,metro,san-diego,1068,251
+2026-12-15,metro,san-francisco,17727,9440
+2026-12-15,metro,seattle,5649,2900
+2026-12-15,metro,st-louis,288,82
+2026-12-15,metro,tampa,383,133
+2026-12-15,metro,washington-dc,5338,1994
+2026-12-15,stack,angular,215,162
+2026-12-15,stack,aws,2174,1509
+2026-12-15,stack,azure,865,794
+2026-12-15,stack,cpp,2033,1454
+2026-12-15,stack,csharp,687,336
+2026-12-15,stack,django,48,43
+2026-12-15,stack,docker,739,634
+2026-12-15,stack,gcp,946,862
+2026-12-15,stack,go,1682,1434
+2026-12-15,stack,java,1853,1199
+2026-12-15,stack,javascript,785,642
+2026-12-15,stack,kafka,567,490
+2026-12-15,stack,kotlin,284,250
+2026-12-15,stack,kubernetes,1877,1646
+2026-12-15,stack,llm,1310,1046
+2026-12-15,stack,nodejs,256,220
+2026-12-15,stack,php,13,11
+2026-12-15,stack,python,3468,2841
+2026-12-15,stack,pytorch,364,300
+2026-12-15,stack,react,984,825
+2026-12-15,stack,ruby,281,219
+2026-12-15,stack,rust,901,740
+2026-12-15,stack,scala,328,268
+2026-12-15,stack,spark,273,236
+2026-12-15,stack,spring,84,67
+2026-12-15,stack,sql,1394,1162
+2026-12-15,stack,swift,116,79
+2026-12-15,stack,tensorflow,186,154
+2026-12-15,stack,terraform,781,672
+2026-12-15,stack,typescript,1101,917
+2026-12-15,stack,vue,73,62
+2026-12-15,team,Data & Analytics,4283,1539
+2026-12-15,team,Design,1057,415
+2026-12-15,team,Engineering,25280,9414
+2026-12-15,team,Marketing,1482,769
+2026-12-15,team,"Operations, Finance & People",4433,1876
+2026-12-15,team,Other,34641,10328
+2026-12-15,team,Product Management,2037,889
+2026-12-15,team,Research & ML,5212,2032
+2026-12-15,team,Sales & GTM,11887,4847
+2026-12-15,total,all,90312,32109
