@@ -141,7 +141,7 @@ def build(out, today=None):
 
     redirects = []
     for f in sorted(static_files):
-        if re.fullmatch(r"google[0-9a-f]+\.html", f.name):
+        if re.fullmatch(r"(google|yandex_)[0-9a-f]+\.html", f.name):
             # Served at the root; the rewrite stops Pages' .html -> extensionless redirect.
             shutil.copy(f, tmp / f.name)
             redirects.append(f"/{f.name} /{f.stem} 200")
@@ -226,7 +226,7 @@ def seo_audit(dist, skip_jobs=True):
     seen_t, seen_d, problems = {}, {}, []
     for f in sorted(dist.rglob("*.html")):
         rel = f.relative_to(dist).as_posix()
-        if rel == "404.html" or (skip_jobs and rel.startswith("jobs/")) or rel.startswith("google"):
+        if rel == "404.html" or (skip_jobs and rel.startswith("jobs/")) or rel.startswith(("google", "yandex_")):
             continue
         html = f.read_text(encoding="utf-8", errors="replace")
         if NOINDEX_RE.search(html):

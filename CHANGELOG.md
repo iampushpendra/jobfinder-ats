@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.6.1 (2026-12-26)
+- Yandex Webmaster verification file, served at the root like the Google ones.
+
 ## 5.6.0 (2026-12-15)
 ### Closed listings come off the site
 - **Nightly link check** (`app/liveness.py`, `LINKCHECK_PER_NIGHT`, 5,000 in the nightly job): asks each
