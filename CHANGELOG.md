@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.7.0 (2026-12-26)
+- Resume keyword checker (`/tools/resume-keyword-checker`): lists the key terms of a job description that a resume does not mention. Runs in the browser; nothing is uploaded.
+
 ## 5.6.1 (2026-12-26)
 - Yandex Webmaster verification file, served at the root like the Google ones.
 

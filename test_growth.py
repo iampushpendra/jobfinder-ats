@@ -60,7 +60,7 @@ class GrowthTest(unittest.TestCase):
         self.assertIn("=IMPORTDATA(", (self.dist / "open-data.html").read_text())
 
     def test_tools_pages(self):
-        for path in ("tools.html", "tools/salary-check.html", "tools/visa-sponsor-check.html"):
+        for path in ("tools.html", "tools/salary-check.html", "tools/visa-sponsor-check.html", "tools/resume-keyword-checker.html"):
             self.assertTrue((self.dist / path).exists(), path)
         visa = (self.dist / "tools/visa-sponsor-check.html").read_text()
         self.assertIn("FakeCo", visa)
@@ -118,6 +118,15 @@ class GrowthTest(unittest.TestCase):
     def test_hub_ledes_open_with_the_answer(self):
         company = (self.dist / "companies" / "fakeco.html").read_text()
         self.assertRegex(company, r'<p class="lede"><strong>FakeCo</strong> has <strong>[\d,]+\+? open US roles</strong> as of 20')
+
+    def test_resume_keywords(self):
+        import subprocess
+        from pathlib import Path
+        js = """const {check}=require('./static/resume-keywords.js');
+const r=check('I wrote Python services and k8s jobs, and ran a data pipeline on Amazon Web Services. Going to R&D.','Python and SQL. Python on AWS with Kubernetes. SQL. Go above and beyond. Experience with Go is a plus. Data pipelines. Data pipelines. R&D team, R&D.');
+console.log(JSON.stringify([r.found.map(k=>k.name).sort(),r.missing.map(k=>k.name).sort()]))"""
+        out = subprocess.run(["node", "-e", js], cwd=Path(__file__).parent, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [["AWS", "Kubernetes", "data pipeline", "python", "r&d"], ["Go", "sql"]])
 
 
 if __name__ == "__main__":

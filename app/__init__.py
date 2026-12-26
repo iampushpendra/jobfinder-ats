@@ -42,7 +42,9 @@ VISA_MIN_STATEMENTS = 5   # postings that say yes or no before a company gets /v
 TOOLS = [("salary-check", "Salary and offer checker",
           "Type a role, metro and an offer: see how it compares with pay ranges that employers publish."),
          ("visa-sponsor-check", "Visa sponsor checker",
-          "Does a company say it sponsors work visas? Check its current US postings.")]
+          "Does a company say it sponsors work visas? Check its current US postings."),
+         ("resume-keyword-checker", "Resume keyword checker",
+          "Paste your resume and a job description to see which key terms are missing.")]
 
 
 def workers_dev_url():
@@ -699,6 +701,10 @@ def create_app(test_config=None):
         rows = reports.salary_rows(s)
         roles = sorted({(r["role"], r["role_name"]) for r in rows}, key=lambda x: x[1])
         return render_template("tools/salary_check.html", rows=rows, roles=roles, t=s["totals"], stats=stats())
+
+    @app.route("/tools/resume-keyword-checker")
+    def resume_check():
+        return render_template("tools/resume_check.html", stats=stats())
 
     @app.route("/tools/visa-sponsor-check")
     def visa_check():

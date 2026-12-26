@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_seo.html" import breadcrumbs with context %}
+{% block title %}Free Resume Keyword Checker: Match Your Resume to a Job | Fortune 500 Job Board{% endblock %}
+{% block meta_description %}Paste your resume and a job description to see which skills and keywords are missing. Free resume keyword scanner with no sign-up, and your resume never leaves your browser.{% endblock %}
+{% block og_title %}Which job keywords is your resume missing?{% endblock %}
+{% block og_description %}Free resume and job description keyword checker. No sign-up, and nothing is uploaded.{% endblock %}
+{% block extra_head %}<script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "WebApplication", "name": "Resume keyword checker", "applicationCategory": "BusinessApplication", "operatingSystem": "Any", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "url": site_url ~ "/tools/resume-keyword-checker", "description": "Compare a resume with a job description and list the key terms the resume does not mention."} | tojson }}</script>{% endblock %}
+{% block content %}
+<article class="content-page report">
+    {{ breadcrumbs([("US jobs", "/"), ("Tools", "/tools"), ("Resume keyword checker", None)]) }}
+    <p class="report-kicker">Free tool · no sign-up</p>
+    <h1>Resume keyword checker</h1>
+    <p class="lede">Paste your resume and a job description to see which of the job's key terms your resume doesn't mention. The check runs in your browser, so your resume isn't uploaded or saved.</p>
+
+    <section class="content-section">
+        <form id="resume-form">
+            <p><label>Your resume, as text<br><textarea class="input" name="resume" rows="10" style="width:100%"></textarea></label></p>
+            <p><label>The job description<br><textarea class="input" name="job" rows="10" style="width:100%"></textarea></label></p>
+            <p><button class="btn btn-primary" type="submit">Check my resume</button></p>
+        </form>
+        <div id="resume-result" aria-live="polite"></div>
+        <noscript><p>This tool needs JavaScript.</p></noscript>
+    </section>
+
+    <section class="content-section">
+        <h2>What it looks for</h2>
+        <p>It lists well-known skills and certifications named in the job description, then words and two-word phrases the posting uses more than once. It treats common spellings as the same thing, such as "k8s" and "Kubernetes". It leaves out filler like "team" and "experience".</p>
+        <h2>Is this an ATS score?</h2>
+        <p>No. Employers use many applicant tracking systems, each set up differently, and none of them publishes a score you could check against. This tool only shows which words the two texts share. A person or a system searching for a skill can't find it if you never wrote it down, so the list of missing terms is the useful part.</p>
+        <h2>How to use the result</h2>
+        <ul>
+            <li>Start with the skills in the job's requirements. If you have one, name it the way the posting does.</li>
+            <li>Put it next to the work where you used it, not only in a list of skills.</li>
+            <li>Skip anything that isn't true of you. An interviewer will ask about it.</li>
+            <li>Paste from the file you'll send. If the text comes out scrambled, a computer may read it that way too, so try a simpler layout.</li>
+        </ul>
+        <p>Next: <a href="/">find a live job posting to check against</a>, see if <a href="/tools/salary-check">the pay is fair</a>, or check <a href="/tools/visa-sponsor-check">whether the company sponsors visas</a>.</p>
+    </section>
+</article>
+{% endblock %}
+{% block scripts %}<script src="/static/resume-keywords.js?v={{ asset_v('resume-keywords.js') }}" defer></script>{% endblock %}
